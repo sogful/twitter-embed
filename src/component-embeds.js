@@ -4,6 +4,8 @@ import {
   formatDate,
   formatPostText,
   formatTextWithEntities,
+  limitNewlines,
+  linkedText,
   postImage,
   userBadges,
 } from "./format.js";
@@ -56,7 +58,7 @@ export function markdownLabel(value) {
 }
 
 export function textDisplay(content) {
-  return { type: 10, content: neutralizeMentions(content) };
+  return { type: 10, content: neutralizeMentions(limitNewlines(content)) };
 }
 
 export function section(content, imageUrl, imageDescription) {
@@ -103,7 +105,7 @@ export function separator() {
   return { type: 14, divider: true, spacing: 1 };
 }
 
-function postMediaUrls(tweet) {
+function postMediaUrls(tweet, includeCard = true) {
   const urls = [];
   for (const photo of tweet?.photos ?? []) {
     if (photo?.url) urls.push(photo.url);
@@ -134,7 +136,7 @@ function postMediaUrls(tweet) {
   if (bestVideo?.src ?? bestVideo?.url) urls.push(bestVideo.src ?? bestVideo.url);
   else if (tweet?.video?.poster) urls.push(tweet.video.poster);
 
-  const fallback = postImage({...tweet, quoting: null});
+  const fallback = postImage({...tweet, quoting: null, ...(includeCard ? {} : {card: null, card_details: null})});
   if (!urls.length && fallback) urls.push(fallback);
   return [...new Set(urls.map(safeMediaUrl).filter(Boolean))].slice(0, MAX_MEDIA_ITEMS);
 }
@@ -145,10 +147,10 @@ function profilePostComponents(tweets, options) {
   const recent = tweets.filter((tweet) => tweet !== pinned && (tweet.id_str || tweet.id)).slice(0, 2);
   const components = [];
   if (pinned) {
-    components.push(compactPost(pinned, {heading: `${EMOJI.pinned} Pinned`, ...options}));
+    components.push(compactPost(pinned, {heading: `${EMOJI.pinned} Pinned`, requireBody: true, ...options}));
   }
-  components.push(...recent.map((tweet) => compactPost(tweet, options)));
-  return components;
+  components.push(...recent.map((tweet) => compactPost(tweet, {requireBody: true, ...options})));
+  return components.filter(Boolean);
 }
 
 function profileSpotlights(profile) {
@@ -343,8 +345,8 @@ function postTimestamp(tweet, url, timeFirst = false) {
   return url ? `[${label}](${url})` : date && time ? label : "";
 }
 
-function smallText(value) {
-  return value ? value.split("\n").map((line) => line.trim() ? `-# ${line}` : "").join("\n") : "";
+export function smallText(value) {
+  return value ? limitNewlines(value).split("\n").map((line) => line.trim() ? `-# ${line}` : "").join("\n") : "";
 }
 
 export function limitedText(value, length, originalUrl) {
@@ -352,7 +354,10 @@ export function limitedText(value, length, originalUrl) {
   if (characters.length <= length) return characters.join("");
   const head = characters.slice(0, length - 1).join("");
   const dangling = head.match(/(?:\[[^\]\n]*|\[[^\]\n]+\]\([^\)\n]*|<a?:[^>\n]*)$/);
-  const content = (dangling ? head.slice(0, dangling.index) : head).trimEnd().replace(/\\+$/, "");
+  const partialUrl = /^[^\s<>()\u3164]$/.test(characters[length - 1] ?? "")
+    ? head.match(/https?:\/\/[^\s<>()\u3164]*$/i) : null;
+  const cutoff = Math.min(dangling?.index ?? head.length, partialUrl?.index ?? head.length);
+  const content = head.slice(0, cutoff).trimEnd().replace(/\\+$/, "");
   const url = safeLink(originalUrl)?.replaceAll("(", "%28").replaceAll(")", "%29");
   return url ? content + "… [Show more](" + url + ")" : content;
 }
@@ -397,13 +402,19 @@ function accountLabels(user) {
 }
 
 export function compactPost(tweet, {
-  heading, metrics = true, mediaLinks = false, maxLength = 180, thumbnail = true, subtext = true,
+  heading, metrics = true, mediaLinks = false, maxLength = 180, thumbnail = true, subtext = true, requireBody = false,
 } = {}) {
   const shown = tweet?.retweeting ?? tweet;
   const handle = tweetHandle(shown);
   const date = postTimestamp(shown, postUrl(shown));
   const caption = [`${postAuthor(shown)}${handle ? ` @${markdownLabel(handle)}` : ""}`, date].filter(Boolean).join(" · ");
-  const body = limitedText(formatPostText(shown), maxLength, postUrl(shown));
+  const text = formatPostText(shown);
+  const body = limitedText(text, maxLength, postUrl(shown));
+  if (requireBody && text && body !== text) {
+    const visible = body.replace(/… \[Show more\]\([^)]+\)$/, "").replace(/\[([^\]]+)\]\([^)]+\)/g, "$1");
+    const words = visible.match(/[\p{L}\p{N}]+/gu)?.length ?? 0;
+    if (words < 3 && Array.from(visible.trim()).length < 18) return null;
+  }
   const repost = tweet?.retweeting && tweet?.user?.name
     ? `${EMOJI.retweets} ${markdownLabel(tweet.user.name)} reposted`
     : "";
@@ -427,10 +438,23 @@ function translationText(translation, resolved, originalUrl) {
 function postMediaTags(tweet) {
   const tags = (tweet?.media_tags ?? []).slice(0, 10).map((user) => {
     const handle = tweetHandle({user});
-    const name = markdownLabel(user.name ?? handle);
-    return handle && name ? `[${name}](https://x.com/${handle})` : name;
+    const name = user.name ?? handle;
+    return handle && name ? linkedText(name, "https://x.com/" + handle) : markdownLabel(name);
   }).filter(Boolean);
   return tags.length ? textDisplay(smallText(`${EMOJI.user} ${tags.join(", ")}`)) : null;
+}
+
+function linkCard(tweet) {
+  const card = tweet?.card_details;
+  if (!card?.title) return null;
+  const url = safeLink(tweet.resolved_links?.[card.destination] ?? card.destination);
+  const title = url ? linkedText(card.title, url) : markdownLabel(card.title);
+  const image = safeMediaUrl(card.image);
+  const thumbnail = image ? new URL(image) : null;
+  if (thumbnail?.hostname === "pbs.twimg.com" && thumbnail.pathname.startsWith("/card_img/")) {
+    thumbnail.searchParams.set("name", "small");
+  }
+  return section(smallText(title), thumbnail?.href);
 }
 
 function quotePreview(tweet, mediaLimit) {
@@ -462,8 +486,6 @@ function postHeader(tweet, maxLength, originalUrl) {
   const handle = tweetHandle(tweet);
   const stock = tweet.stock;
   const poll = tweet.poll?.choices ?? [];
-  const card = tweet.card_details;
-  const cardUrl = safeLink(tweet.resolved_links?.[card?.destination] ?? card?.destination);
   return [
     postAuthor(tweet),
     handle ? `-# @${markdownLabel(handle)}` : "",
@@ -480,7 +502,6 @@ function postHeader(tweet, maxLength, originalUrl) {
       const count = formatCount(choice.count);
       return smallText(`• ${markdownLabel(choice.label)}${count && choice.count > 0 ? ` · ${count}` : ""}`);
     }),
-    card?.title ? smallText(cardUrl ? `[${markdownLabel(card.title)}](${cardUrl.replaceAll("(", "%28").replaceAll(")", "%29")})` : markdownLabel(card.title)) : "",
     tweet.article?.title ? smallText(`**${markdownLabel(tweet.article.title)}**`) : "",
     tweet.isEdited || (tweet.edit_control?.edit_tweet_ids?.length ?? 0) > 1 ? `-# ${EMOJI.edit} Edited` : "",
     tweet.labels?.ai_generated ? "-# Made with AI" : "",
@@ -517,7 +538,8 @@ function fullPost(tweet, id, originalUrl, maxLength, mediaLimit) {
   const repost = tweet.retweeting && tweet.user?.name
     ? textDisplay(smallText(`${EMOJI.retweets} ${markdownLabel(tweet.user.name)} reposted`))
     : null;
-  const ownMedia = postMediaUrls(shown).slice(0, mediaLimit);
+  const card = linkCard(shown);
+  const ownMedia = postMediaUrls(shown, !card).slice(0, mediaLimit);
   const quotedMediaLimit = Math.max(0, Math.min(mediaLimit, MAX_MEDIA_ITEMS - ownMedia.length));
   const details = tweet.retweeting ? {...shown, created_at: tweet.created_at ?? shown.created_at} : tweet;
   return [
@@ -526,6 +548,7 @@ function fullPost(tweet, id, originalUrl, maxLength, mediaLimit) {
     mediaGallery(ownMedia),
     postMediaTags(shown),
     ...quotePreview(shown, quotedMediaLimit),
+    card,
     notePreview(shown, postUrl(shown) ?? url),
     ...postDetails(details, url),
   ].filter(Boolean);

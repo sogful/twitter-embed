@@ -7,6 +7,7 @@ import {
   mediaGallery,
   section,
   separator,
+  smallText,
   textDisplay,
 } from "./component-embeds.js";
 import {EMOJI, formatCount, formatTextWithEntities, userBadges} from "./format.js";
@@ -186,9 +187,9 @@ function listusers(title, users, {join, admin, moderators = new Set(), showbio =
       : order.includes("moderator") || moderators.has(username.toLowerCase()) ? modbadge : "";
     const identity = `**${name}**${badge ? " " + badge : ""}\n-# [@${username}](https://x.com/${username})`;
     const rawbio = value(user.description);
-    const bio = formatTextWithEntities(rawbio, user.entities?.description, user.resolved_links).replace(/\s+/g, " ");
+    const bio = formatTextWithEntities(rawbio, user.entities?.description, user.resolved_links);
     const details = limitedText(bio, 75, "https://x.com/" + username);
-    return showbio && rawbio ? `${identity}\n-# ${details}` : identity;
+    return showbio && rawbio ? `${identity}\n${smallText(details)}` : identity;
   });
   return preview(title, entries.length ? entries.join("\n") : "No users to display.", null, [
     textDisplay([`### ${title}`, ...entries].join("\n")),
@@ -290,9 +291,10 @@ async function communitypreview({id, tab}, readQuery) {
   ].filter(Boolean).map(String));
   const posts = timelineTweets(body).slice(0, 3).map((tweet) => compactPost(tweet, {
     metrics: false,
+    requireBody: true,
     heading: tweet.pinned || pinned.has(String(tweet.id_str))
       ? "<:pinned:1580334518039085266> Pinned by Community mods" : undefined,
-  }));
+  })).filter(Boolean);
   return preview(title, description, image, required, posts.map((post) => [separator(), post]));
 }
 
@@ -323,7 +325,7 @@ async function twitterlist({id, slug, username, tab}, readQuery) {
     image && mediaGallery([image]),
     pageheading(3, title, [description, ownername, counts && "-# " + counts].filter(Boolean).join("\n")),
   ];
-  const recent = posts.slice(0, 3).map((tweet) => compactPost(tweet, {metrics: false}));
+  const recent = posts.slice(0, 3).map((tweet) => compactPost(tweet, {metrics: false, requireBody: true})).filter(Boolean);
   return preview(title, description, image, required, recent.length ? [[separator(), recent[0]], ...recent.slice(1)] : []);
 }
 

@@ -313,6 +313,58 @@ test("a shortened tweet links to itself and a shortened quote links to the quote
   assert.doesNotMatch(compact.content, /Show more/);
 });
 
+test("a timeline skips a cut tweet with no usable excerpt and keeps photo-only posts", () => {
+  const tweet = {
+    id_str: "123", user: {screen_name: "alice"},
+    text: "https://t.co/link and three more words",
+    entities: {urls: [{
+      url: "https://t.co/link", display_url: "example.com/a-long-path",
+      expanded_url: "https://example.com/a-long-path",
+    }]},
+  };
+  assert.equal(compactPost(tweet, {maxLength: 24, requireBody: true}), null);
+  const photo = compactPost({
+    id_str: "124", user: tweet.user, photos: [{url: "https://pbs.twimg.com/media/photo.jpg"}],
+  }, {requireBody: true});
+  assert.equal(photo.accessory.media.url, "https://pbs.twimg.com/media/photo.jpg");
+});
+
+test("profile text and spotlight addresses preserve at most two line breaks", () => {
+  const profile = {user: {
+    screen_name: "alice",
+    description: "first\n\n\n \t\nsecond",
+    location: "here\r".padEnd(150, "\r") + "there",
+  }, locationSpotlight: {address: "floor one\r\n\r\n \r\nfloor two"}};
+  const {component} = JSON.parse(profileComponentEmbed(profile, {username: "alice"}, null));
+  const lines = component.components.flatMap(item => item.components ?? [item])
+    .filter(item => item.type === 10).map(item => item.content).join("\n");
+  assert.match(lines, /first\n\nsecond/);
+  assert.match(lines, /here\n\nthere/);
+  assert.match(lines, /floor one\n\nfloor two/);
+  assert.doesNotMatch(lines, /\n{3}|\r/);
+});
+
+test("link card previews include a compact thumbnail and a clean, usable link label", () => {
+  const tweet = {
+    id_str: "123", user: {screen_name: "alice"},
+    text: "Discord: https://t.co/link",
+    entities: {urls: [{
+      url: "https://t.co/link", display_url: "discord.com/invite/utdr",
+      expanded_url: "https://discord.com/invite/utdr",
+    }]},
+    card_details: {
+      title: "Discord - A_link.example!",
+      destination: "https://discord.com/invite/utdr",
+      image: "https://pbs.twimg.com/card_img/123/art?format=jpg&name=orig",
+    },
+  };
+  const {component} = JSON.parse(postComponentEmbed(tweet, "123", "https://x.com/alice/status/123"));
+  const thumbnail = component.components.find(item => item.accessory?.media?.url.includes("/card_img/"));
+  assert.equal(thumbnail.accessory.media.url, "https://pbs.twimg.com/card_img/123/art?format=jpg&name=small");
+  assert.match(thumbnail.components[0].content, /\[Discord - A_link\.example!\]\(https:\/\/discord\.com\/invite\/utdr\)/);
+  assert.match(component.components[0].content, /Discord: https:\/\/discord\.com\/invite\/utdr/);
+});
+
 test("profile embeds group badges, automation, and available spotlight sections", () => {
   const component = JSON.parse(
     profileComponentEmbed(
@@ -378,9 +430,10 @@ test("profile embeds group badges, automation, and available spotlight sections"
   assert.match(header, /Affiliated with \[@PlaceholderC\]/);
   assert.match(header, /<:automated:1485998146046656562> Automated by \[@ssoggycat\]/);
   assert.doesNotMatch(header.split("\n")[0], /<:professional:/);
-  assert.match(text, /\[example\.com\]\(https:\/\/example\.com\/\)/);
+  assert.match(text, /A profile with https:\/\/example\.com\//);
   assert.match(text, /<:professional:1486106054994558976> Maid & Butler Service/);
-  assert.match(text, /<:viewmore:1486115728720400544> \[About\]\(https:\/\/x\.com\/alice\/about\)/);
+  assert.match(text, /Joined \[September 2022\]\(https:\/\/x\.com\/alice\/about\)/);
+  assert.doesNotMatch(text, /<:viewmore:|\[About\]/);
   assert.match(text, /\*\*4,856\*\* Following\s+\*\*2,658\*\* Followers/);
   assert.match(text, /\*\*Location\*\*/);
   assert.match(text, /Hello Street Cats/);
@@ -551,7 +604,7 @@ test("profile requests use X page metadata when timeline syndication is rate-lim
     assert.match(text, /Automated by \[@ssoggycat\]/);
     assert.match(text, /Science & discovery/);
     assert.match(text, /Location & spotlight/);
-    assert.match(text, /Joined September 2022/);
+    assert.match(text, /Joined \[September 2022\]\(https:\/\/x\.com\/NASA\/about\)/);
     assert.match(text, /\*\*4,856\*\* Following/);
     assert.match(text, /\*\*2,658\*\* Followers/);
     assert.doesNotMatch(text, /\*\*17,714\*\* Posts/);

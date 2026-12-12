@@ -67,11 +67,11 @@ function highlightedLabel(user) {
 function joinDate(value, username) {
   const date = formatDate(value, { month: "long", year: "numeric" });
   if (!date) return null;
-  const aboutLink =
+  const label =
     username && /^[A-Za-z0-9_]{1,15}$/.test(username)
-      ? ` ${EMOJI.viewMore} [About](https://x.com/${username}/about)`
-      : "";
-  return `${EMOJI.joinDate} Joined ${date}${aboutLink}`;
+      ? `[${date}](https://x.com/${username}/about)`
+      : date;
+  return `${EMOJI.joinDate} Joined ${label}`;
 }
 
 function tweetText(tweet) {

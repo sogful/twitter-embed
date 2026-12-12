@@ -54,7 +54,7 @@ test("post text uses link entities when extended entities only contain media", (
     extended_entities: { media: [] },
   });
 
-  assert.match(description, /\[example\.com\]\(https:\/\/example\.com\/\)/);
+  assert.match(description, /Visit https:\/\/example\.com\/$/);
 });
 
 test("tweet and bio links use entity destinations and bounded t.co redirects", async (context) => {
@@ -78,8 +78,8 @@ test("tweet and bio links use entity destinations and bounded t.co redirects", a
   await unfurlPreviewLinks(tweet, user);
 
   const description = postDescription(tweet);
-  assert.match(description, /\[example\.com\/full\]\(https:\/\/example\.com\/full\)/);
-  assert.match(description, /https:\/\/example\.com\/resolved/);
+  assert.match(description, /https:\/\/example\.com\/full/);
+  assert.equal(description.match(/https:\/\/example\.com\/resolved/g)?.length, 1);
   assert.match(description, /\[#twitter\]\(https:\/\/x\.com\/search\?q=%23twitter\)/);
   assert.match(description, /\[\$RBLX\]\(https:\/\/x\.com\/search\?q=%24RBLX\)/);
   assert.doesNotMatch(description, /t\.co/);
@@ -104,7 +104,7 @@ test("profile descriptions omit absent details and keep available profile data",
   assert.match(description, /<:verified:/);
   assert.match(description, /A public profile/);
   assert.match(description, /\*\*1,200\*\* Followers/);
-  assert.match(description, /Joined September 2022/);
+  assert.match(description, /Joined \[September 2022\]\(https:\/\/x\.com\/example\/about\)/);
   assert.doesNotMatch(description, /Location|undefined|null/);
 });
 
