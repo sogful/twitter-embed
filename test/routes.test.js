@@ -172,7 +172,7 @@ test("component payloads stay within Discord limits and escape script-closing te
     }),
   ).component;
   assert.equal(intent.type, 17);
-  assert.equal(intent.components[0].content, "## Write a post [\\[Open on X\\]](https://x.com/intent/tweet)");
+  assert.equal(intent.components[0].content, "## Write a post [[Open on X]](https://x.com/intent/tweet)");
 });
 
 test("profile syndication data parses the account matching the timeline header", () => {

@@ -364,7 +364,7 @@ export function smallText(value) {
 }
 
 export function titleAction(label, url) {
-  return url ? " " + linkedText("[" + label + "]", url) : "";
+  return url ? ` [[${label}]](${url.replaceAll("(", "%28").replaceAll(")", "%29")})` : "";
 }
 
 function affiliationText(user) {
