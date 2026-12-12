@@ -8,7 +8,7 @@ import {
   profileComponentEmbed,
 } from "../src/component-embeds.js";
 import { handleRequest, parseSyndicationProfile, resolveTarget } from "../src/index.js";
-import { normalizeTweet } from "../src/normalize.js";
+import { normalizeTweet, normalizeUser } from "../src/normalize.js";
 import { specializedPreview } from "../src/page-previews.js";
 
 function target(value) {
@@ -791,11 +791,66 @@ test("post requests combine the syndication record with profile details", async 
     assert.ok(component.components.some((child) => child.type === 9));
     const text = JSON.stringify(component);
     assert.match(text, /\[[^\]]*Dec 10, 2026\]\(https:\/\/x\.com\/alice\/status\/123\)/);
-    assert.match(text, /\*\*80\*\* Views/);
+    assert.match(text, /\[80 Views\]\(https:\/\/x\.com\/alice\/status\/123\/analytics\)/);
     assert.match(text, /<:bookmark:1580600648775500017> 2/);
   } finally {
     globalThis.fetch = originalFetch;
   }
+});
+
+test("dmca media uses twitter's placeholder instead of the original attachment", () => {
+  const image = "https://pbs.twimg.com/media/removed.jpg";
+  const video = "https://video.twimg.com/removed.mp4";
+  const tweet = normalizeTweet({
+    rest_id: "123",
+    legacy: {full_text: "Post", extended_entities: {media: [
+      {type: "photo", media_url_https: image, ext_media_availability: {reason: "Dmcaed"}},
+      {type: "video", media_url_https: image + "?video", ext_media_availability: {reason: "Dmcaed"},
+        video_info: {variants: [{content_type: "video/mp4", url: video}]}},
+    ]}},
+  });
+  const payload = postComponentEmbed(tweet, "123", "https://x.com/i/web/status/123");
+  assert.match(payload, /static\/dmca\/dmca-med\.jpg/);
+  assert.match(payload, /static\/dmca\/video-preview-img\.png/);
+  assert.doesNotMatch(payload, /removed\.(?:jpg|mp4)/);
+});
+
+test("commentary and fan account labels stay distinct in post previews", () => {
+  for (const label of ["Commentary", "Fan", "Parody"]) {
+    const user = normalizeUser({screen_name: "alice", parody_commentary_fan_label: label});
+    assert.equal(user.parody, label === "Parody");
+    const post = compactPost({id_str: "123", text: "Post", user}, {thumbnail: false});
+    assert.ok(post.content.includes(label + " account"));
+    assert.equal(post.content.includes("<:parody:"), label === "Parody");
+  }
+});
+
+test("removed bio routes get a local notice", async () => {
+  for (const path of ["/alice/bio", "/i/user/123/bio"]) {
+    const response = await handleRequest(discordRequest("https://x.com.coolsite.cv" + path));
+    const component = getComponentEmbed(await response.text());
+    assert.equal(component.components[0].content, "**Removed**\n-# Extended bios were unfortunately removed server-side :(");
+  }
+});
+
+test("about previews show matching username history and self-published contact details", async () => {
+  const target = {type: "about-user", username: "alice", originalUrl: "https://x.com/alice/about"};
+  const user = {rest_id: "123", core: {name: "Alice", screen_name: "alice"}};
+  const spotlights = {user_result_by_screen_name: {result: {profilemodules: {v1: [
+    {profile_module: {__typename: "AboutModule", data: {contact_info: {email: "hello@example.com", phone: "+1 67 6767 6767"}}}},
+  ]}}}};
+  const result = await specializedPreview(target, {
+    readQuery: (name) => name === "ProfileSpotlightsQuery" ? spotlights : {user: {result: user}},
+    readHistory: () => ({accounts: [
+      {id_str: "456", screen_names: {unrelated: ["2019-01-01"]}},
+      {id_str: "123", screen_names: {alice: ["2021-02-03", "2025-02-03"], old_alice: ["2020-01-02", "2020-01-02"]}},
+    ]}),
+  });
+  assert.match(result.optional[0].content, /Username history\n-# old_alice: 2020-01-02\n-# alice: 2021-02-03 - 2025-02-03$/);
+  assert.match(result.optional[1].content, /Contact info\n-# hello@example.com\n-# \+1 67 6767 6767$/);
+
+  const empty = await specializedPreview(target, {readQuery: () => ({user: {result: user}})});
+  assert.deepEqual(empty.optional.filter(Boolean), []);
 });
 
 test("tweet detail keeps the ancestor chain and displays five direct replies only by request", async (context) => {

@@ -12,8 +12,8 @@ import {
   textDisplay,
   titleAction,
 } from "./component-embeds.js";
-import {EMOJI, formatCount, formatTextWithEntities, hasMediaWarning, linkedText, userBadges} from "./format.js";
-import {normalizeAbout, normalizeArticle, normalizeUser, timelineTweets} from "./normalize.js";
+import {EMOJI, formatCount, formatTextWithEntities, hasMediaWarning, linkedText, literalMarkdown, userBadges} from "./format.js";
+import {normalizeAbout, normalizeArticle, normalizeSpotlights, normalizeUser, timelineTweets} from "./normalize.js";
 import {profileImage} from "./profile.js";
 
 const usertabs = {
@@ -128,10 +128,26 @@ function userresult(data) {
   return data?.user?.result ?? data?.user_result_by_screen_name?.result;
 }
 
-async function aboutpreview(target, readQuery) {
-  const [aboutdata, userdata] = await Promise.all([
+function usernameHistory(data, user) {
+  const accounts = Array.isArray(data?.accounts) ? data.accounts : data?.screen_names ? [data] : [];
+  const account = user?.id_str
+    ? accounts.find((candidate) => String(candidate?.id_str ?? candidate?.id) === String(user.id_str))
+    : accounts.length === 1 ? accounts[0] : null;
+  const dated = (input) => typeof input === "string" ? input.match(/^\d{4}-\d{2}-\d{2}(?=T|$)/)?.[0] : undefined;
+  const rows = Object.entries(account?.screen_names ?? {}).flatMap(([name, range]) => {
+    const first = dated(range?.[0]);
+    const last = dated(range?.[1]);
+    return /^[A-Za-z0-9_]{1,15}$/.test(name) && first ? [{name, first, last}] : [];
+  }).sort((left, right) => left.first.localeCompare(right.first));
+  return rows.map(({name, first, last}) => `${name}: ${first}${last && last !== first ? " - " + last : ""}`);
+}
+
+async function aboutpreview(target, readQuery, readHistory) {
+  const [aboutdata, userdata, spotlightdata, historydata] = await Promise.all([
     readQuery("AboutAccountQuery", {screenName: target.username}),
     readQuery("UserByScreenName", {screen_name: target.username, withSafetyModeUserFields: true}),
+    readQuery("ProfileSpotlightsQuery", {screen_name: target.username}),
+    readHistory?.(target.username),
   ]);
   const result = userresult(aboutdata);
   const about = normalizeAbout(aboutdata);
@@ -149,9 +165,19 @@ async function aboutpreview(target, readQuery) {
     about?.source && `<:globe2:1580694328139841606> Connected via\n-# ${about.source}`,
   ].filter(Boolean);
   const image = profileImage(user);
+  const history = usernameHistory(historydata, user).slice(0, 30);
+  const {email, phone} = (user?.protected ? null : normalizeSpotlights(spotlightdata).locationSpotlight) ?? {};
+  const contact = [
+    /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(email ?? "") && email,
+    /^(?=.*\d)[+\d ().-]{5,40}$/.test(phone ?? "") && phone,
+  ].filter(Boolean);
+  const optional = [
+    history.length && textDisplay(`${EMOJI.history} Username history\n${smallText(history.join("\n"))}`),
+    contact.length && textDisplay(`${EMOJI.email} Contact info\n${smallText(contact.map(literalMarkdown).join("\n"))}`),
+  ];
   return preview(title, lines.join("\n"), image, [
     section(["## " + markdownLabel(title), ...lines].join("\n"), image),
-  ]);
+  ], optional);
 }
 
 function userentries(data, limit = 10) {
@@ -358,7 +384,7 @@ async function articlepreview(target, readQuery, readTweet) {
   return preview(article.title, article.preview, spoiler ? null : article.image, articleComponents(article, target.originalUrl, spoiler));
 }
 
-export async function specializedPreview(target, {readQuery, readTweet, pageMetadata}) {
+export async function specializedPreview(target, {readQuery, readTweet, pageMetadata, readHistory}) {
   switch (target.type) {
     case "article":
       return articlepreview(target, readQuery, readTweet);
@@ -366,7 +392,11 @@ export async function specializedPreview(target, {readQuery, readTweet, pageMeta
     case "branded-likes":
       return flaggedpage(target.type);
     case "about-user":
-      return aboutpreview(target, readQuery);
+      return aboutpreview(target, readQuery, readHistory);
+    case "removed-bio": {
+      const description = "Extended bios were unfortunately removed server-side :(";
+      return preview("Removed", description, null, [textDisplay("**Removed**\n-# " + description)]);
+    }
     case "community":
       return communitypreview(target, readQuery);
     case "list":

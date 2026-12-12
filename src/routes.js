@@ -113,6 +113,7 @@ function parseXUrl(url) {
   if (first?.toLowerCase() === "i") {
     if (section === "conferences-test" && !third) return {type: "conferences"};
     if (section === "branded_likes_preview" && !third) return {type: "branded-likes"};
+    if (section === "user" && basic?.userId && tab === "bio" && !fifth) return {type: "removed-bio"};
     if (section === "chat" && third === "group_join" &&
       /^g\d+$/.test(fourth) && /^[a-z\d_-]{4,128}$/i.test(fifth) && !extra.length) {
       return {type: "chat-invite", id: fourth.slice(1), token: fifth};
@@ -135,6 +136,7 @@ function parseXUrl(url) {
   const username = basic?.username;
   if (basic?.type === "profile" && section && first?.toLowerCase() !== "i") {
     if (section === "about" && !third) return {type: "about-user", username};
+    if (section === "bio" && !third) return {type: "removed-bio"};
     if (["followers", "following", "verified_followers"].includes(section) && !third) {
       return {type: "user-list", username, tab: section};
     }

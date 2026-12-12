@@ -880,7 +880,8 @@ async function specializedPage(target, currentUrl, originalUrl, env) {
     }
   };
   const readTweet = (id) => fetchAuthenticatedTweet(id, env).catch(() => null);
-  const preview = await specializedPreview({...target, originalUrl}, {readQuery, readTweet, pageMetadata});
+  const readHistory = (username) => fetchUsernameHistory(username, env);
+  const preview = await specializedPreview({...target, originalUrl}, {readQuery, readTweet, pageMetadata, readHistory});
   if (preview) return previewResponse(preview, currentUrl, originalUrl, target.guest);
   const metadata = await pageMetadata();
   const fallback = metadataPreview(metadata);
@@ -889,6 +890,22 @@ async function specializedPage(target, currentUrl, originalUrl, env) {
     return previewResponse(missingPreview(), currentUrl, originalUrl, target.guest);
   }
   return htmlResponse(pageHtml({title: "X", description: "", currentUrl, originalUrl, guest: target.guest}));
+}
+
+async function fetchUsernameHistory(username, env) {
+  const token = env.MEMORY_LOL_TOKEN?.trim();
+  if (!token || !normalizedUsername(username)) return null;
+  try {
+    const response = await fetch("https://api.memory.lol/v1/tw/" + encodeURIComponent(username), {
+      headers: {Authorization: "Bearer " + token, Accept: "application/json"},
+      redirect: "error",
+      signal: AbortSignal.timeout(2500),
+    });
+    if (!response.ok) return null;
+    return JSON.parse(new TextDecoder().decode(await readLimited(response, 128_000)));
+  } catch {
+    return null;
+  }
 }
 
 function intentPage(target, currentUrl) {
