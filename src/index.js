@@ -898,7 +898,7 @@ async function fetchUsernameHistory(username, env) {
   try {
     const response = await fetch("https://api.memory.lol/v1/tw/" + encodeURIComponent(username), {
       headers: {Authorization: "Bearer " + token, Accept: "application/json"},
-      redirect: "error",
+      redirect: "manual",
       signal: AbortSignal.timeout(2500),
     });
     if (!response.ok) return null;
