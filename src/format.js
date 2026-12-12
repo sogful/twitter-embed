@@ -72,8 +72,14 @@ export function formatDate(value, options) {
   return new Intl.DateTimeFormat("en", { ...options, timeZone: "UTC" }).format(date);
 }
 
-function linkedText(text, url) {
-  return url ? `[${text}](${url})` : text;
+export function linkedText(text, url) {
+  if (!url) return text;
+  const label = String(text ?? "").replace(/\s*\r?\n\s*/g, " ").replace(/[\\[\]]/g, "\\$&");
+  return `[${label}](${url.replaceAll("(", "%28").replaceAll(")", "%29")})`;
+}
+
+export function limitNewlines(value) {
+  return String(value ?? "").replace(/\r\n?/g, "\n").replace(/\n(?:[^\S\n]*\n){2,}/g, "\n\n");
 }
 
 function safeEntityUrl(value) {
@@ -131,13 +137,7 @@ export function formatTextWithEntities(value, entities, resolved = {}) {
     if (match < 0 && (candidate || !Number.isInteger(first) || !Number.isInteger(last))) continue;
     const start = match >= 0 ? match : characters.slice(0, first).join("").length;
     const end = match >= 0 ? match + candidate.length : characters.slice(0, last).join("").length;
-    const label = entity.display_url && !/^t\.co\//i.test(entity.display_url)
-      ? entity.display_url
-      : url.replace(/^https?:\/\//i, "");
-    replacements.push({
-      start, end,
-      value: linkedText(label.replace(/[\\[\]]/g, "\\$&"), url.replaceAll("(", "%28").replaceAll(")", "%29")),
-    });
+    replacements.push({start, end, value: url});
   }
 
   let formatted = "";
@@ -149,7 +149,7 @@ export function formatTextWithEntities(value, entities, resolved = {}) {
     formatted += replacement.value;
     position = replacement.end;
   }
-  return (formatted + formatPlainText(text.slice(position), hidden, resolved)).trim();
+  return limitNewlines(formatted + formatPlainText(text.slice(position), hidden, resolved)).trim();
 }
 
 export function formatPostText(tweet) {
@@ -223,9 +223,13 @@ export function userBadges(user) {
   const labelType = String(label.user_label_type ?? label.userLabelType ?? "").toLowerCase();
   const labelDescription = String(label.description ?? "").toLowerCase();
 
-  if (user?.verified === true || user?.is_blue_verified === true) badges.push(EMOJI.verified);
-  if (/government/.test(`${labelType} ${labelDescription}`)) badges.push(EMOJI.government);
-  if (/business/.test(`${labelType} ${labelDescription}`)) badges.push(EMOJI.business);
+  if (/government/.test(labelType) || /verified because.+government/.test(labelDescription)) {
+    badges.push(EMOJI.government);
+  } else if (/business|organization/.test(labelType) || /verified because.+official organization/.test(labelDescription)) {
+    badges.push(EMOJI.business);
+  } else if (user?.verified === true || user?.is_blue_verified === true) {
+    badges.push(EMOJI.verified);
+  }
   if (/automated|bot/.test(`${labelType} ${labelDescription}`)) badges.push(EMOJI.automated);
   if (user?.protected === true) badges.push(EMOJI.private);
   if (user?.professional) badges.push(EMOJI.professional);

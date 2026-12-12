@@ -65,7 +65,9 @@ export async function unfurlPreviewLinks(...roots) {
     if (value.text !== undefined || value.full_text !== undefined ||
       value.description !== undefined || value.screen_name) displayObjects.add(value);
     const key = shortKey(value.url ?? value.short_url);
-    if (key && (value.media_url_https || value.media_url)) attachments.add(key);
+    if (key && (value.media_url_https || value.media_url || ["photo", "video", "animated_gif"].includes(value.type))) {
+      attachments.add(key);
+    }
     const destination = httpUrl(value.unwound_url ?? value.expanded_url ?? value.expandedUrl);
     if (key && destination) {
       known.set(key, destination);
@@ -91,7 +93,8 @@ export async function unfurlPreviewLinks(...roots) {
   for (const object of displayObjects) object.resolved_links = resolved;
   for (const object of visited) {
     for (const key of ["destination", "website", "url"]) {
-      if (Array.isArray(object) || (key === "url" && (object.indices || object.expanded_url || object.unwound_url))) continue;
+      if (Array.isArray(object) || (key === "url" && (object.indices || object.expanded_url ||
+        object.unwound_url || attachments.has(shortKey(object.url))))) continue;
       if (typeof object[key] === "string" && resolved[object[key]]) object[key] = resolved[object[key]];
     }
   }

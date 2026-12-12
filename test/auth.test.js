@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { parseEnv } from "node:util";
-import { postDescription } from "../src/format.js";
+import { EMOJI, postDescription, userBadges } from "../src/format.js";
 import { handleRequest } from "../src/index.js";
 import { normalizeTweet, normalizeUser } from "../src/normalize.js";
 import { loadSessions } from "../src/sessions.js";
@@ -124,10 +124,11 @@ test("authenticated post requests use a configured session and fall back when it
   }
 });
 
-test("government verification labels survive the user normalizer", () => {
+test("government verification takes precedence over blue verification", () => {
   const user = normalizeUser({
     rest_id: "1",
     core: { name: "NASA", screen_name: "NASA" },
+    verification: {verified: true, verified_type: "Government"},
     is_blue_verified: true,
     verification_info: {
       reason: { description: { text: "This account is verified because it is a government account." } },
@@ -138,4 +139,26 @@ test("government verification labels survive the user normalizer", () => {
   assert.equal(user.highlighted_label.user_label_type, "GovernmentLabel");
   assert.equal(user.followers_count, 10);
   assert.equal(user.statuses_count, 3);
+  assert.deepEqual(userBadges(user), [EMOJI.government]);
+  assert.deepEqual(userBadges(normalizeUser({
+    is_blue_verified: true,
+    verification: {verified_type: "Business"},
+  })), [EMOJI.business]);
+  assert.deepEqual(userBadges(normalizeUser({is_blue_verified: true})), [EMOJI.verified]);
+  assert.deepEqual(userBadges(normalizeUser({
+    is_blue_verified: true,
+    affiliates_highlighted_label: {label: {description: "Square", userLabelType: "BusinessLabel"}},
+  })), [EMOJI.verified]);
+});
+
+test("translator badges require a positive translator flag or moderator status", () => {
+  for (const translator_type of ["none", "None", "regular"]) {
+    assert.deepEqual(userBadges(normalizeUser({profile_translation: {translator_type}})), []);
+  }
+  assert.deepEqual(userBadges(normalizeUser({
+    legacy: {is_translator: true, translator_type: "regular"},
+  })), [EMOJI.translator]);
+  assert.deepEqual(userBadges(normalizeUser({
+    profile_translation: {translator_type: "moderator"},
+  })), [EMOJI.translatorModerator]);
 });

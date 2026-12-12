@@ -67,9 +67,12 @@ function labelFromVerification(user) {
     user?.verification_info?.reason?.description?.text || user?.verification_info?.reason?.text,
   );
   const type = textValue(user?.verification?.verified_type).toLowerCase();
-  const combined = `${type} ${reason}`.toLowerCase();
-  if (/government/.test(combined)) return "GovernmentLabel";
-  if (/business|organization/.test(combined)) return "BusinessLabel";
+  if (type === "government") return "GovernmentLabel";
+  if (type === "business" || type === "organization") return "BusinessLabel";
+  if (/government account|government or multilateral|multilateral organization account/i.test(reason)) {
+    return "GovernmentLabel";
+  }
+  if (/business account|official organization/i.test(reason)) return "BusinessLabel";
   return "";
 }
 
@@ -78,13 +81,15 @@ export function normalizeUser(user) {
   if (user.result && !user.core && !user.legacy) return normalizeUser(user.result);
   const legacy = user.legacy ?? {};
   const core = user.core ?? {};
-  const highlighted =
-    user.affiliates_highlighted_label?.label ?? user.highlighted_label ?? legacy.highlighted_label;
-  const labelType = labelFromVerification(user);
+  const affiliation = user.affiliates_highlighted_label?.label;
+  const highlighted = affiliation ?? user.highlighted_label ?? legacy.highlighted_label;
+  const fallbackLabel = affiliation ? null : highlighted;
+  const labelType = labelFromVerification(user) || fallbackLabel?.user_label_type || fallbackLabel?.userLabelType;
   const categories = (user.professional?.category ?? user.professional?.categories ?? [])
     .map((category) => category?.name ?? category)
     .filter((category) => typeof category === "string" && category);
   const parody = user.parody_commentary_fan_label ?? legacy.parody_commentary_fan_label ?? user.parody;
+  const translator = user.profile_translation?.translator_type ?? legacy.translator_type ?? user.translator_type;
   const affiliateHandle =
     highlighted?.user?.screen_name ??
     highlighted?.user_results?.result?.core?.screen_name ??
@@ -114,9 +119,9 @@ export function normalizeUser(user) {
     ...(categories.length ? { professional: { categories } } : {}),
     parody: parody === true || (typeof parody === "string" && Boolean(parody) && !/^none$/i.test(parody)),
     locked_notice: user.account_lock?.message ?? user.account_warning?.text ?? null,
-    is_translator: Boolean(user.profile_translation?.translator_type &&
-      user.profile_translation.translator_type !== "None") || legacy.is_translator === true,
-    translator_type: user.profile_translation?.translator_type ?? legacy.translator_type,
+    is_translator: legacy.is_translator === true || user.is_translator === true ||
+      user.misc?.is_translator === true || /^moderator$/i.test(translator ?? ""),
+    translator_type: translator,
     ...(highlighted?.description || labelType
       ? {
           highlighted_label: {
