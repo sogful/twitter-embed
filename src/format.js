@@ -46,6 +46,8 @@ export const EMOJI = Object.freeze({
   likesDisabled: "<:likes_dimmed:1581427291278286900>",
   bookmarkDisabled: "<:bookmark_disabled:1581424841108619344>",
   info: "<:info:1581429708971835403>",
+  history: "<:history:1581441698628763658>",
+  email: "<:email:1581441695940219011>",
 });
 
 const hasValue = (value) => value !== undefined && value !== null && value !== "";
@@ -268,9 +270,13 @@ export function userBadges(user) {
   if (user?.professional) badges.push(EMOJI.professional);
 
   const translator = user?.is_translator === true || user?.misc?.is_translator === true;
-  if (translator) {
-    const moderator = /moderator/i.test(user?.translator_type ?? labelDescription);
-    badges.push(moderator ? EMOJI.translatorModerator : EMOJI.translator);
+  const translatorType = String(user?.translator_type ?? "").toLowerCase();
+  if (translatorType === "moderator" || (translator && /moderator/.test(labelDescription))) {
+    badges.push(EMOJI.translatorModerator);
+  } else if (translator) {
+    badges.push(EMOJI.translator);
+  } else if (translatorType === "regular") {
+    badges.push(EMOJI.globe);
   }
 
   return [...new Set(badges)];
@@ -301,6 +307,13 @@ export function hasMediaWarning(tweet) {
       warning === true || (warning && Object.values(warning).some(Boolean))));
 }
 
+export function dmcaPlaceholder(media) {
+  const reason = media?.ext_media_availability?.reason ?? media?.media_availability?.reason;
+  if (!/^(?:dmca|dmcaed|copyright)$/i.test(reason ?? "")) return null;
+  const image = media.type === "video" || media.type === "animated_gif" ? "video-preview-img.png" : "dmca-med.jpg";
+  return "https://pbs.twimg.com/static/dmca/" + image;
+}
+
 export function postImage(tweet, allowSensitive = false) {
   if (!allowSensitive && hasMediaWarning(tweet)) return null;
   const candidates = [
@@ -315,19 +328,21 @@ export function postImage(tweet, allowSensitive = false) {
     tweet?.article?.image,
     tweet?.quoting ? postImage({...tweet.quoting, quoting: null}, allowSensitive) : null,
   ];
+  const media = [...(tweet?.mediaDetails ?? []), ...(tweet?.extended_entities?.media ?? []), ...(tweet?.entities?.media ?? [])];
+  const removed = media.filter(dmcaPlaceholder);
 
   for (const candidate of candidates) {
     if (typeof candidate !== "string") continue;
     try {
       const url = new URL(candidate);
       if (url.protocol === "https:" && ["pbs.twimg.com", "video.twimg.com"].includes(url.hostname)) {
-        return url.href;
+        return dmcaPlaceholder(removed.find((item) => item.media_url_https === candidate)) ?? url.href;
       }
     } catch {
       continue;
     }
   }
-  return null;
+  return dmcaPlaceholder(removed[0]);
 }
 
 export function postDescription(tweet) {
@@ -395,7 +410,7 @@ export function postDescription(tweet) {
     postMetric(
       views,
       Number(views) > 0 ? EMOJI.viewsColored : EMOJI.views,
-      null,
+      postUrl ? postUrl + "/analytics" : null,
     ),
     quotes != null ? `Quotes ${formatCount(quotes)}` : null,
     bookmarks != null ? `Bookmarks ${formatCount(bookmarks)}` : null,

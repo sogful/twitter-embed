@@ -76,6 +76,12 @@ function labelFromVerification(user) {
   return "";
 }
 
+function accountLabel(value) {
+  if (value === true) return "parody";
+  const label = textValue(value).toLowerCase();
+  return ["parody", "commentary", "fan"].includes(label) ? label : undefined;
+}
+
 export function normalizeUser(user) {
   if (!user || typeof user !== "object") return null;
   if (user.result && !user.core && !user.legacy) return normalizeUser(user.result);
@@ -88,7 +94,8 @@ export function normalizeUser(user) {
   const categories = (user.professional?.category ?? user.professional?.categories ?? [])
     .map((category) => category?.name ?? category)
     .filter((category) => typeof category === "string" && category);
-  const parody = user.parody_commentary_fan_label ?? legacy.parody_commentary_fan_label ?? user.parody;
+  const label = accountLabel(user.parody_commentary_fan_label ?? legacy.parody_commentary_fan_label ??
+    user.account_label ?? user.parody);
   const translator = user.profile_translation?.translator_type ?? legacy.translator_type ?? user.translator_type;
   const affiliateHandle =
     highlighted?.user?.screen_name ??
@@ -117,7 +124,8 @@ export function normalizeUser(user) {
     statuses_count: user.tweet_counts?.tweets ?? user.statuses_count ?? legacy.statuses_count,
     entities: {...user.entities, ...legacy.entities, ...user.profile_bio?.entities},
     ...(categories.length ? { professional: { categories } } : {}),
-    parody: parody === true || (typeof parody === "string" && Boolean(parody) && !/^none$/i.test(parody)),
+    account_label: label,
+    parody: label === "parody",
     locked_notice: user.account_lock?.message ?? user.account_warning?.text ?? null,
     is_translator: legacy.is_translator === true || user.is_translator === true ||
       user.misc?.is_translator === true || /^moderator$/i.test(translator ?? ""),
@@ -479,6 +487,9 @@ export function normalizeSpotlights(data) {
   const about = modules.find((module) => module.__typename === "AboutModule");
   const communitiesModule = modules.find((module) => module.__typename === "CommunitiesModule");
   const hours = about?.data?.open_times ?? {};
+  const contact = about?.data?.contact_info ?? {};
+  const email = about?.data?.email ?? about?.data?.email_address ?? contact.email ?? contact.email_address;
+  const phone = about?.data?.phone_number ?? about?.data?.phone ?? contact.phone_number ?? contact.phone;
   const opens = formatHour(hours.opens);
   const closes = formatHour(hours.closes);
   const locationSpotlight = about
@@ -488,6 +499,9 @@ export function normalizeSpotlights(data) {
         status: hours.is_open === true ? "Open" : hours.is_open === false ? "Closed" : "",
         hours: [opens && `Opens ${opens}`, closes && `Closes ${closes}`].filter(Boolean).join(" · "),
         imageUrl: about.data?.google_verification_data?.static_map_image_url ?? "",
+        email: textValue(email?.address ?? email?.email_address ?? email?.email ?? email?.value ?? email),
+        phone: textValue(phone?.formatted_phone_number ?? phone?.display_phone_number ?? phone?.display_value ??
+          phone?.phone_number ?? phone?.number ?? phone?.value ?? phone),
       }
     : null;
   const communities = (communitiesModule?.config?.community_results ?? [])

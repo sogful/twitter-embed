@@ -208,8 +208,8 @@ test("government verification takes precedence over blue verification", () => {
   })), [EMOJI.verified]);
 });
 
-test("translator badges require a positive translator flag or moderator status", () => {
-  for (const translator_type of ["none", "None", "regular"]) {
+test("translator badges distinguish explicit volunteers, moderators, and regular status", () => {
+  for (const translator_type of ["none", "None"]) {
     assert.deepEqual(userBadges(normalizeUser({profile_translation: {translator_type}})), []);
   }
   assert.deepEqual(userBadges(normalizeUser({
@@ -218,4 +218,7 @@ test("translator badges require a positive translator flag or moderator status",
   assert.deepEqual(userBadges(normalizeUser({
     profile_translation: {translator_type: "moderator"},
   })), [EMOJI.translatorModerator]);
+  assert.deepEqual(userBadges(normalizeUser({
+    profile_translation: {translator_type: "regular"},
+  })), [EMOJI.globe]);
 });

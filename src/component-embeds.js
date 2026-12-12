@@ -1,5 +1,6 @@
 import {
   EMOJI,
+  dmcaPlaceholder,
   formatCount,
   formatDate,
   formatPostText,
@@ -110,17 +111,20 @@ export function separator() {
 }
 
 function postMediaUrls(tweet, card = []) {
-  const urls = [];
-  for (const photo of tweet?.photos ?? []) {
-    if (photo?.url) urls.push(photo.url);
-  }
-
   const details = [
     ...(tweet?.mediaDetails ?? []),
     ...(tweet?.extended_entities?.media ?? []),
     ...(tweet?.entities?.media ?? []),
   ];
+  const removed = new Map(details.filter((media) => media.media_url_https && dmcaPlaceholder(media))
+    .map((media) => [media.media_url_https, dmcaPlaceholder(media)]));
+  const urls = (tweet?.photos ?? []).map(({url}) => removed.get(url) ?? url).filter(Boolean);
   for (const media of details) {
+    const placeholder = dmcaPlaceholder(media) ?? removed.get(media.media_url_https);
+    if (placeholder) {
+      urls.push(placeholder);
+      continue;
+    }
     if (media.type === "video" || media.type === "animated_gif") {
       const variants = media.video_info?.variants ?? [];
       const mp4 = variants
@@ -133,12 +137,15 @@ function postMediaUrls(tweet, card = []) {
     }
   }
 
-  const videoVariants = tweet?.video?.variants ?? [];
+  const videoPoster = tweet?.video?.poster;
+  const video = details.find((media) => media.type === "video" || media.type === "animated_gif");
+  const removedVideo = removed.get(videoPoster) ?? dmcaPlaceholder(video);
+  const videoVariants = removedVideo ? [] : tweet?.video?.variants ?? [];
   const bestVideo = videoVariants
     .filter((variant) => variant.type === "video/mp4" || variant.content_type === "video/mp4")
     .sort((left, right) => (right.bitrate ?? 0) - (left.bitrate ?? 0))[0];
   if (bestVideo?.src ?? bestVideo?.url) urls.push(bestVideo.src ?? bestVideo.url);
-  else if (tweet?.video?.poster) urls.push(tweet.video.poster);
+  else if (removedVideo || videoPoster) urls.push(removedVideo ?? videoPoster);
 
   const fallback = postImage({...tweet, quoting: null, ...(card.length ? {card: null, card_details: null, article: null} : {})}, true);
   if (!urls.length && fallback) urls.push(fallback);
@@ -275,6 +282,7 @@ function profileHeader(user, target) {
     EMOJI.business,
     EMOJI.translator,
     EMOJI.translatorModerator,
+    EMOJI.globe,
     EMOJI.private,
   ];
   const availableBadges = userBadges(user);
@@ -287,9 +295,7 @@ function profileHeader(user, target) {
       `-# [@${username}](${profileUrl})${affiliation ? ` (${affiliation})` : ""}`,
     );
   }
-  const automation = profileAutomation(user);
-  if (automation) lines.push(`-# ${automation}`);
-  if (user?.parody) lines.push(`-# ${EMOJI.parody} Parody account`);
+  lines.push(...accountLabels(user));
   return lines.join("\n");
 }
 
@@ -443,7 +449,8 @@ function postMetrics(tweet, includeViews, style) {
     const count = formatCount(value);
     if (locked) return `${disabled ?? emoji}${count === null ? "" : " " + count}`;
     if (count === null) return "";
-    return `${emoji} ${intent && path ? linkedText(count, intent + path + id) : count}`;
+    const url = action === "views" ? analyticsUrl(postUrl(tweet)) : intent && path ? intent + path + id : null;
+    return `${emoji} ${linkedText(count, url)}`;
   }).filter(Boolean)
     .join("    ");
 }
@@ -463,9 +470,14 @@ function compactMedia(tweet) {
 }
 
 function accountLabels(user) {
+  const label = {
+    parody: `${EMOJI.parody} Parody account`,
+    commentary: "Commentary account",
+    fan: "Fan account",
+  }[user?.account_label ?? (user?.parody === true ? "parody" : "")];
   return [
     profileAutomation(user),
-    user?.parody ? `${EMOJI.parody} Parody account` : "",
+    label,
   ].filter(Boolean).map(smallText);
 }
 
@@ -596,11 +608,15 @@ function postHeader(tweet, maxLength, originalUrl) {
   ].filter(Boolean).join("\n");
 }
 
+function analyticsUrl(url) {
+  return url ? url + "/analytics" : null;
+}
+
 function postDetails(tweet, url) {
   const views = postViews(tweet);
   const count = views == null ? null : new Intl.NumberFormat("en").format(Number(views));
   const location = typeof tweet.location === "string" ? markdownLabel(tweet.location) : "";
-  const dated = [postTimestamp(tweet, url, true), count && count !== "NaN" ? `**${count}** Views` : "", location]
+  const dated = [postTimestamp(tweet, url, true), count && count !== "NaN" ? linkedText(count + " Views", analyticsUrl(url)) : "", location]
     .filter(Boolean).join(" · ");
   const quotes = tweet.quote_count ?? tweet.stats?.quotes;
   const retweets = tweet.retweet_count ?? tweet.stats?.retweets;
