@@ -182,6 +182,11 @@ const notices = {
     text: "This post violated the X Rules.",
     url: "https://help.x.com/rules-and-policies/enforcement-options",
   },
+  deleted: {
+    kind: "deleted",
+    text: "This post was deleted by the post author.",
+    url: "https://help.x.com/rules-and-policies/notices-on-x",
+  },
   "public-interest": {
     kind: "public-interest",
     text: "This Post violated the X Rules. However, X has determined that it may be in the public’s interest for the Post to remain accessible.",
@@ -197,9 +202,11 @@ function unavailableTweet(id, notice) {
 function unavailableNotice(tweet) {
   if (/^protected(?:user|tweet)?$/i.test(tweet.reason ?? "")) return notices.private;
   if (/^bouncedeleted$/i.test(tweet.reason ?? "")) return notices.rules;
-  const text = tweet.tombstone?.text?.text ?? "";
+  const text = textValue(tweet.tombstone?.text?.text ?? tweet.tombstone?.text);
   if (/account owner limits who can view|protected account/i.test(text)) return notices.private;
   if (/violated the (?:x|twitter) rules/i.test(text)) return notices.rules;
+  if (/^(?:deleted|deletedbyauthor|authordeleted)$/i.test(tweet.reason ?? "") ||
+    /deleted by (?:the )?(?:(?:post|tweet) )?author/i.test(text)) return notices.deleted;
   return notices.unavailable;
 }
 
@@ -241,6 +248,15 @@ export function normalizeTweet(tweet, fallbackId) {
         /public.s interest/i.test(interstitial?.text?.text ?? "")) {
       normalized.notice = notices["public-interest"];
     }
+    const pivot = tweet.softInterventionPivot;
+    if (!normalized.notice && pivot?.softInterventionDisplayType === "Fosnr" && pivot.text?.text) {
+      normalized.notice = {
+        kind: "visibility-limited",
+        text: pivot.text.text,
+        url: "https://help.x.com/rules-and-policies/enforcement-options",
+      };
+    }
+    if (tweet.mediaVisibilityResults || tweet.sensitive_media_warning) normalized.possibly_sensitive = true;
     normalized.restricted_actions = [...new Set([...normalized.restricted_actions, ...restrictedActions(tweet)])];
     return normalized;
   }
@@ -317,7 +333,8 @@ export function normalizeTweet(tweet, fallbackId) {
     bookmark_count: legacy.bookmark_count ?? counts.bookmark_count,
     view_count: tweet.views?.count ?? legacy.view_count,
     views: tweet.views?.count != null ? { count: tweet.views.count } : undefined,
-    possibly_sensitive: legacy.possibly_sensitive === true,
+    possibly_sensitive: legacy.possibly_sensitive === true || tweet.possibly_sensitive === true ||
+      Boolean(legacy.sensitive_media_warning || tweet.sensitive_media_warning),
     user,
     entities: {
       ...legacy.entities,
