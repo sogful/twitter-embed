@@ -880,6 +880,18 @@ async function specializedPage(target, currentUrl, originalUrl, env) {
   };
   const readTweet = (id) => fetchAuthenticatedTweet(id, env).catch(() => null);
   const readHistory = (username) => fetchUsernameHistory(username, env);
+  const readContact = async (username) => {
+    try {
+      const url = new URL("https://twt.boomlings.eu.org/");
+      url.searchParams.set("screenname", username);
+      const response = await fetch(url, {signal: AbortSignal.timeout(5000)});
+      if (!response.ok) return null;
+      const data = await response.json();
+      return data?.found === true ? data : null;
+    } catch {
+      return null;
+    }
+  };
   const readProfile = async (username) => {
     try {
       const {user} = await fetchXProfilePage({username});
@@ -888,7 +900,7 @@ async function specializedPage(target, currentUrl, originalUrl, env) {
       return null;
     }
   };
-  const preview = await specializedPreview({...target, originalUrl}, {readQuery, readTweet, pageMetadata, readHistory, readProfile});
+  const preview = await specializedPreview({...target, originalUrl}, {readQuery, readTweet, pageMetadata, readHistory, readProfile, readContact});
   const fallback = preview ?? metadataPreview(await pageMetadata()) ?? unavailablePreview();
   return previewResponse(fallback, currentUrl, originalUrl, target.guest);
 }

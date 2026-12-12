@@ -147,7 +147,7 @@ function usernameHistory(data, user) {
   return rows.map(({name, first, last}) => `${name}: ${first}${last && last !== first ? " - " + last : ""}`);
 }
 
-async function aboutpreview(target, readQuery, readHistory, readProfile) {
+async function aboutpreview(target, readQuery, readHistory, readProfile, readContact) {
   const [aboutdata, userdata, spotlightdata, historydata] = await Promise.all([
     readQuery("AboutAccountQuery", {screenName: target.username}),
     readQuery("UserByScreenName", {screen_name: target.username, withSafetyModeUserFields: true}),
@@ -179,8 +179,10 @@ async function aboutpreview(target, readQuery, readHistory, readProfile) {
   const history = usernameHistory(historydata, user?.id_str ? user : profile).slice(0, 30);
   if (!user?.screen_name && !profile?.screen_name && !lines.length && !history.length) return null;
   const {email, phone} = (user?.protected ? null : normalizeSpotlights(spotlightdata).locationSpotlight) ?? {};
+  const validemail = (value) => typeof value === "string" && /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(value);
+  const historical = !user?.protected && !validemail(email) ? await readContact?.(target.username) : null;
   const contact = [
-    /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(email ?? "") && email,
+    validemail(email) ? email : historical?.found === true && validemail(historical.email) && historical.email,
     /^(?=.*\d)[+\d ().-]{5,40}$/.test(phone ?? "") && phone,
   ].filter(Boolean);
   const optional = [
@@ -396,7 +398,7 @@ async function articlepreview(target, readQuery, readTweet) {
   return preview(article.title, article.preview, spoiler ? null : article.image, articleComponents(article, target.originalUrl, spoiler));
 }
 
-export async function specializedPreview(target, {readQuery, readTweet, pageMetadata, readHistory, readProfile}) {
+export async function specializedPreview(target, {readQuery, readTweet, pageMetadata, readHistory, readProfile, readContact}) {
   switch (target.type) {
     case "article":
       return articlepreview(target, readQuery, readTweet);
@@ -404,7 +406,7 @@ export async function specializedPreview(target, {readQuery, readTweet, pageMeta
     case "branded-likes":
       return flaggedpage(target.type);
     case "about-user":
-      return aboutpreview(target, readQuery, readHistory, readProfile);
+      return aboutpreview(target, readQuery, readHistory, readProfile, readContact);
     case "removed-bio": {
       const description = "Extended bios were unfortunately removed server-side :(";
       return preview("Removed", description, null, [textDisplay("**Removed**\n-# " + description)]);

@@ -849,6 +849,17 @@ test("about previews show matching username history and self-published contact d
   assert.match(result.optional[0].content, /Username history\n-# old_alice: 2020-01-02\n-# alice: 2021-02-03 - 2025-02-03$/);
   assert.match(result.optional[1].content, /Contact info\n-# hello@example.com\n-# \+1 67 6767 6767$/);
 
+  const fallback = await specializedPreview(target, {
+    readQuery: () => ({user: {result: user}}),
+    readContact: () => ({found: true, email: "historic@example.com"}),
+  });
+  assert.match(fallback.optional.filter(Boolean)[0].content, /historic@example\.com/);
+  const absent = await specializedPreview(target, {
+    readQuery: () => ({user: {result: user}}),
+    readContact: () => ({found: false, email: "historic@example.com"}),
+  });
+  assert.deepEqual(absent.optional.filter(Boolean), []);
+
   const empty = await specializedPreview(target, {readQuery: () => ({user: {result: user}})});
   assert.deepEqual(empty.optional.filter(Boolean), []);
 });
