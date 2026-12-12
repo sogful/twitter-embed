@@ -1,0 +1,96 @@
+import { X_QUERIES } from "./x-queries.js";
+
+const WEB_BEARER =
+  "AAAAAAAAAAAAAAAAAAAAANRILgAAAAAAnNwIzUejRCOuH5E6I8xnZz4puTs%3D1Zv7ttfk8LF81IUq16cHjhLTvJu4FA33AGWWjCpTnA";
+const GRAPHQL_BASE = "https://api.x.com/graphql";
+const AUTH_COOLDOWN_MS = 30 * 60 * 1000;
+const RATE_COOLDOWN_MS = 60 * 1000;
+const QUERY_BUDGET_MS = 5_000;
+
+let rotation = 0;
+const cooledUntil = new Map();
+
+function orderedSessions(sessions) {
+  const now = Date.now();
+  const start = rotation % sessions.length;
+  rotation += 1;
+  return [...sessions.slice(start), ...sessions.slice(0, start)]
+    .filter((session) => (cooledUntil.get(session.label) ?? 0) <= now);
+}
+
+function cool(session, status) {
+  cooledUntil.set(
+    session.label,
+    Date.now() + (status === 429 ? RATE_COOLDOWN_MS : AUTH_COOLDOWN_MS),
+  );
+}
+
+export function resetSessionRotation() {
+  rotation = 0;
+  cooledUntil.clear();
+}
+
+export async function graphql(sessions, name, variables, { timeoutMs = 3_500 } = {}) {
+  const query = X_QUERIES[name];
+  if (!query) throw new Error(`Unknown X query ${name}`);
+  if (!sessions?.length) throw new Error("No X sessions configured");
+
+  const url = new URL(`${GRAPHQL_BASE}/${query.id}/${name}`);
+  const providers = Object.fromEntries((query.providers ?? []).map((provider) =>
+    ["__relay_internal__pv__" + provider, true]));
+  url.searchParams.set("variables", JSON.stringify({...providers, ...variables}));
+  if (query.features && Object.keys(query.features).length) {
+    url.searchParams.set("features", JSON.stringify(query.features));
+  }
+
+  let lastError = null;
+  const deadline = Date.now() + QUERY_BUDGET_MS;
+  for (const session of orderedSessions(sessions)) {
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) break;
+    try {
+      const response = await fetch(url, {
+        headers: {
+          Accept: "application/json",
+          Authorization: `Bearer ${WEB_BEARER}`,
+          "x-csrf-token": session.ct0,
+          "x-twitter-auth-type": "OAuth2Session",
+          "x-twitter-active-user": "yes",
+          "x-twitter-client-language": "en",
+          cookie: `auth_token=${session.authToken}; ct0=${session.ct0}`,
+          Referer: "https://x.com/",
+          "User-Agent":
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        },
+        redirect: "manual",
+        signal: AbortSignal.timeout(Math.min(timeoutMs, remaining)),
+      });
+      const text = await response.text();
+      let json = null;
+      try {
+        json = text ? JSON.parse(text) : null;
+      } catch {
+        json = null;
+      }
+
+      const errorCode = json?.errors?.[0]?.code;
+      const authFailed = response.status === 401 || response.status === 403 || errorCode === 32 || errorCode === 353;
+      if (response.status === 429 || authFailed) {
+        cool(session, response.status);
+        lastError = new Error(`X session ${session.label} returned HTTP ${response.status}`);
+        lastError.status = response.status;
+        continue;
+      }
+      if (!response.ok || !json?.data) {
+        lastError = new Error(`X ${name} returned HTTP ${response.status}`);
+        lastError.status = response.status;
+        continue;
+      }
+      return json.data;
+    } catch (error) {
+      lastError = error;
+    }
+  }
+
+  throw lastError ?? new Error(`X ${name} failed`);
+}
