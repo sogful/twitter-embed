@@ -169,28 +169,108 @@ function translated(data) {
   return {text, language, entities: data.entities};
 }
 
-export function normalizeTweet(tweet) {
+/*//////////////////////////////////////////////////////////////////////*/
+
+const notices = {
+  private: {
+    kind: "private",
+    text: "You’re unable to view this post because this account owner limits who can view their posts.",
+    url: "https://help.x.com/rules-and-policies/notices-on-x",
+  },
+  rules: {
+    kind: "rules",
+    text: "This post violated the X Rules.",
+    url: "https://help.x.com/rules-and-policies/enforcement-options",
+  },
+  "public-interest": {
+    kind: "public-interest",
+    text: "This Post violated the X Rules. However, X has determined that it may be in the public’s interest for the Post to remain accessible.",
+    url: "https://help.x.com/rules-and-policies/public-interest",
+  },
+  unavailable: {kind: "unavailable", text: "This post is unavailable."},
+};
+
+function unavailableTweet(id, notice) {
+  return {__typename: "TweetTombstone", id_str: id, id, notice, tombstone: {text: {text: notice.text}}};
+}
+
+function unavailableNotice(tweet) {
+  if (/^protected(?:user|tweet)?$/i.test(tweet.reason ?? "")) return notices.private;
+  if (/^bouncedeleted$/i.test(tweet.reason ?? "")) return notices.rules;
+  const text = tweet.tombstone?.text?.text ?? "";
+  if (/account owner limits who can view|protected account/i.test(text)) return notices.private;
+  if (/violated the (?:x|twitter) rules/i.test(text)) return notices.rules;
+  return notices.unavailable;
+}
+
+function restrictedActions(tweet) {
+  const names = {
+    Reply: "reply",
+    Retweet: "retweet",
+    Like: "like",
+    AddToBookmarks: "bookmark",
+  };
+  const actions = (tweet.limitedActionResults?.limited_actions ?? []).map(({action}) => names[action])
+    .filter(Boolean);
+  const policy = tweet.tweet?.legacy?.conversation_control?.policy ?? tweet.tweet?.conversation_control?.policy ??
+    tweet.legacy?.conversation_control?.policy ?? tweet.conversation_control?.policy;
+  if (policy && !/^(?:everyone|all|none)$/i.test(policy)) actions.push("reply");
+  return [...new Set(actions)];
+}
+
+export function normalizeArticle(article) {
+  if (!article?.title && !article?.content_state?.title) return null;
+  return {
+    id: article.rest_id ?? article.id,
+    title: article.title ?? article.content_state?.title,
+    preview: article.preview_text ?? article.content_state?.blocks?.map(({text}) => text).filter(Boolean).join("\n"),
+    image: article.cover_media?.media_info?.original_img_url,
+  };
+}
+
+export function normalizeTweet(tweet, fallbackId) {
   if (!tweet || typeof tweet !== "object") return null;
   if (tweet.__typename === "TweetWithVisibilityResults" && tweet.tweet) {
-    return normalizeTweet({
+    const normalized = normalizeTweet({
       ...tweet.tweet,
       birdwatch_pivot: tweet.birdwatch_pivot ?? tweet.tweet.birdwatch_pivot,
-    });
+    }, fallbackId);
+    if (normalized?.__typename !== "Tweet") return normalized;
+    const interstitial = tweet.tweetInterstitial;
+    if (interstitial?.displayType === "NonCompliant" ||
+        /public.s interest/i.test(interstitial?.text?.text ?? "")) {
+      normalized.notice = notices["public-interest"];
+    }
+    normalized.restricted_actions = [...new Set([...normalized.restricted_actions, ...restrictedActions(tweet)])];
+    return normalized;
   }
   if (tweet.__typename === "TweetTombstone" || tweet.__typename === "TweetUnavailable") {
-    return {
-      __typename: "TweetTombstone",
-      tombstone: {
-        text: { text: tweet.tombstone?.text?.text || tweet.reason || "This post is unavailable." },
-      },
-    };
+    return unavailableTweet(tweet.rest_id ?? fallbackId, unavailableNotice(tweet));
   }
 
   const legacy = tweet.legacy ?? tweet;
   const note = tweet.note_tweet?.note_tweet_results?.result;
   const details = tweet.details ?? {};
   const counts = tweet.counts ?? {};
+  const id = tweet.rest_id ?? legacy.id_str ?? fallbackId;
+  const user = normalizeUser(get(tweet, "core.user_results.result") ?? tweet.user_results?.result ?? tweet.user);
+  if (user?.protected) return unavailableTweet(id, notices.private);
+
   const text = note?.text || legacy.full_text || details.full_text || legacy.text || "";
+  const parentId = legacy.in_reply_to_status_id_str ?? details.in_reply_to_status_id_str;
+  const parentHandle = legacy.in_reply_to_screen_name ?? get(tweet, "reply_to_user_results.result.core.screen_name");
+  const legacyTextStart = parentId ? legacy.display_text_range?.[0] ?? 0 : 0;
+  const noteTextStart = parentId && note?.text ? note.display_text_range?.[0] : undefined;
+  const replyTextStart = note?.text ? noteTextStart ?? 0 : legacyTextStart;
+  const noteMentions = noteTextStart ? note.entity_set?.user_mentions : undefined;
+  const mentions = noteMentions ?? legacy.entities?.user_mentions ?? tweet.mention_entities;
+  const mentionLimit = noteMentions ? noteTextStart : legacyTextStart;
+  const replyTo = mentions
+    ?.filter((mention) => mention.screen_name && mention.indices?.[1] <= mentionLimit)
+    .map(({screen_name, id_str}) => ({screen_name, id_str})) ?? [];
+  if (parentId && parentHandle && !replyTo.some(({screen_name}) => screen_name.toLowerCase() === parentHandle.toLowerCase())) {
+    replyTo.unshift({screen_name: parentHandle, id_str: legacy.in_reply_to_user_id_str});
+  }
   const legacyMedia = mediaFromLegacy(legacy);
   const relayMedia = Array.isArray(tweet.media_entities2) ? tweet.media_entities2 : [];
   const chars = relayMedia.length ? Array.from(text) : [];
@@ -221,15 +301,11 @@ export function normalizeTweet(tweet) {
     .filter((user, index, users) => user?.screen_name &&
       users.findIndex((other) => other?.screen_name === user.screen_name) === index);
   const stock = tweet.cashtag_info?.stock ?? tweet.stock;
-  const user = normalizeUser(get(tweet, "core.user_results.result") ?? tweet.user_results?.result ?? tweet.user);
-  if (user?.protected) {
-    return {__typename: "TweetTombstone", tombstone: {text: {text: "This post is unavailable."}}};
-  }
 
   return {
     __typename: "Tweet",
-    id_str: tweet.rest_id ?? legacy.id_str,
-    id: tweet.rest_id ?? legacy.id_str,
+    id_str: id,
+    id,
     text,
     full_text: text,
     resolved_links: note?.resolved_links ?? legacy.resolved_links ?? tweet.resolved_links,
@@ -256,11 +332,15 @@ export function normalizeTweet(tweet) {
     video: videoFromMedia(media),
     edit_control: tweet.edit_control,
     isEdited: (tweet.edit_control?.edit_tweet_ids?.length ?? 0) > 1,
-    in_reply_to_status_id_str: legacy.in_reply_to_status_id_str,
-    in_reply_to_screen_name:
-      legacy.in_reply_to_screen_name ?? get(tweet, "reply_to_user_results.result.core.screen_name"),
-    quoting: quoted ? normalizeTweet(quoted) : null,
+    in_reply_to_status_id_str: parentId,
+    in_reply_to_screen_name: parentHandle,
+    reply_to: replyTo,
+    reply_text_start: replyTextStart,
+    text_display_end: (note?.text ? note.display_text_range : legacy.display_text_range)?.[1],
+    quoting: quoted ? normalizeTweet(quoted, legacy.quoted_status_id_str) : null,
     retweeting: retweeted ? normalizeTweet(retweeted) : null,
+    manual_retweet: !retweeted ? text.match(/^RT\s+@([a-z\d_]{1,15})(?=[:\s]|$)/i)?.[1] ?? null : null,
+    restricted_actions: restrictedActions(tweet),
     translation: translated(translation),
     location: legacy.place?.country ?? tweet.place?.country ?? tweet.post_country ?? user?.about?.basedIn,
     media_tags: mediaTags,
@@ -279,9 +359,7 @@ export function normalizeTweet(tweet) {
           translation: translated(noteTranslation),
         }
       : null,
-    article: article
-      ? { title: article.title ?? article.content_state?.title ?? null, preview: article.preview_text ?? null }
-      : null,
+    article: normalizeArticle(article),
     source: tweet.source ?? legacy.source ?? null,
     labels: {
       ai_generated: tweet.content_disclosure?.ai_generated_disclosure?.has_ai_generated_media === true,
@@ -296,22 +374,22 @@ function timelineItems(data) {
     if (!node || typeof node !== "object") return;
     if (Array.isArray(node.instructions)) {
       for (const instruction of node.instructions) {
-        const add = (item) => {
+        const add = (item, entryId) => {
           if (!item || item.promotedMetadata || item.promoted_metadata) return;
           const pinned = (instruction.type ?? instruction.__typename) === "TimelinePinEntry" ||
             (item.socialContext ?? item.social_context)?.contextType === "Pin";
-          items.push({item, pinned});
+          items.push({item, pinned, entryId});
         };
         const entries = instruction.entries ?? (instruction.entry ? [instruction.entry] : []);
         for (const entry of entries) {
           const content = entry.content;
-          add(content?.itemContent ?? content?.content ?? entry.item?.itemContent);
+          add(content?.itemContent ?? content?.content ?? entry.item?.itemContent, entry.entryId);
           for (const module of content?.items ?? []) {
-            add(module.item?.itemContent ?? module.item?.content ?? module.itemContent ?? module.content);
+            add(module.item?.itemContent ?? module.item?.content ?? module.itemContent ?? module.content, module.entryId);
           }
         }
         for (const module of instruction.moduleItems ?? instruction.module_items ?? []) {
-          add(module.item?.itemContent ?? module.item?.content ?? module.itemContent ?? module.content);
+          add(module.item?.itemContent ?? module.item?.content ?? module.itemContent ?? module.content, module.entryId);
         }
       }
       return;
@@ -322,11 +400,12 @@ function timelineItems(data) {
   return items;
 }
 
-export function timelineTweets(data) {
+export function timelineTweets(data, {includeTombstones = false} = {}) {
   const tweets = new Map();
-  for (const {item, pinned} of timelineItems(data)) {
-    const tweet = normalizeTweet(item.tweet_results?.result ?? item.tweetResult?.result);
-    if (!tweet?.id_str || tweet.user?.protected) continue;
+  for (const {item, pinned, entryId} of timelineItems(data)) {
+    const id = entryId?.match(/(?:^|-)tweet-(\d+)$/)?.[1];
+    const tweet = normalizeTweet(item.tweet_results?.result ?? item.tweetResult?.result, id);
+    if (!tweet?.id_str || (!includeTombstones && tweet.__typename === "TweetTombstone")) continue;
     const previous = tweets.get(tweet.id_str);
     if (previous) previous.pinned ||= pinned;
     else tweets.set(tweet.id_str, {...tweet, pinned});
@@ -335,7 +414,7 @@ export function timelineTweets(data) {
 }
 
 export function tweetConversation(data, id, showReplies) {
-  const tweets = timelineTweets(data);
+  const tweets = timelineTweets(data, {includeTombstones: true});
   const byId = new Map(tweets.map((tweet) => [tweet.id_str, tweet]));
   const focal = byId.get(id);
   const ancestors = [];

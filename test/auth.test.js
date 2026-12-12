@@ -3,7 +3,7 @@ import test from "node:test";
 import { parseEnv } from "node:util";
 import { EMOJI, postDescription, userBadges } from "../src/format.js";
 import { handleRequest } from "../src/index.js";
-import { normalizeTweet, normalizeUser } from "../src/normalize.js";
+import { normalizeTweet, normalizeUser, timelineTweets, tweetConversation } from "../src/normalize.js";
 import { loadSessions } from "../src/sessions.js";
 import { resetSessionRotation } from "../src/x-graphql.js";
 
@@ -48,6 +48,7 @@ test("normalized tweets keep note text, views, quotes, and cards", () => {
       quote_count: 4,
       bookmark_count: 5,
       in_reply_to_screen_name: "bob",
+      in_reply_to_status_id_str: "54",
     },
     core: { user_results: { result: { core: { name: "Ada", screen_name: "ada" }, is_blue_verified: true } } },
     quoted_status_result: {
@@ -81,6 +82,62 @@ test("normalized tweets keep note text, views, quotes, and cards", () => {
   assert.match(description, /Quotes 4/);
   assert.match(description, /Bookmarks 5/);
   assert.match(description, /<:viewscolored:/);
+});
+
+test("moderation notices preserve denied ancestors and keep protected content out", () => {
+  const entry = (id, result) => ({entryId: "tweet-" + id, content: {itemContent: {tweet_results: {result}}}});
+  const data = {instructions: [{entries: [
+    entry("1", {__typename: "TweetTombstone", tombstone: {text: {text: "This post violated the X Rules. Learn more"}}}),
+    entry("2", {rest_id: "2", legacy: {full_text: "parent", in_reply_to_status_id_str: "1"}}),
+    entry("3", {rest_id: "3", legacy: {full_text: "reply", in_reply_to_status_id_str: "2"}}),
+  ]}]};
+  assert.deepEqual(timelineTweets(data).map(({id_str}) => id_str), ["2", "3"]);
+  assert.deepEqual(tweetConversation(data, "3", false).ancestors.map(({id_str, notice}) => [id_str, notice?.kind]),
+    [["1", "rules"], ["2", undefined]]);
+
+  const protectedPost = normalizeTweet({
+    rest_id: "4",
+    legacy: {full_text: "private body"},
+    user: {legacy: {protected: true, screen_name: "private_author"}},
+  });
+  assert.equal(protectedPost.notice.kind, "private");
+  assert.equal(protectedPost.full_text, undefined);
+  assert.equal(protectedPost.user, undefined);
+  assert.equal(normalizeTweet({__typename: "TweetUnavailable"}).notice.kind, "unavailable");
+  assert.equal(normalizeTweet({__typename: "TweetUnavailable", reason: "BounceDeleted"}).notice.kind, "rules");
+});
+
+test("visibility wrappers retain public-interest notices and disabled actions", () => {
+  const post = normalizeTweet({
+    __typename: "TweetWithVisibilityResults",
+    tweet: {rest_id: "4", legacy: {full_text: "visible post"}},
+    tweetInterstitial: {displayType: "NonCompliant"},
+    limitedActionResults: {limited_actions: [
+      {action: "Like"}, {action: "Retweet"}, {action: "AddToBookmarks"}, {action: "CopyLink"}, {action: "Reply"},
+    ]},
+  });
+  assert.equal(post.full_text, "visible post");
+  assert.equal(post.notice.kind, "public-interest");
+  assert.deepEqual(post.restricted_actions, ["like", "retweet", "bookmark", "reply"]);
+});
+
+test("a display range distinguishes reply context from intentional leading mentions", () => {
+  const entities = {user_mentions: [
+    {screen_name: "alice", indices: [0, 6]}, {screen_name: "bob", indices: [7, 11]},
+    {screen_name: "carol", indices: [12, 18]},
+  ]};
+  const legacy = {
+    full_text: "@alice @bob @carol thanks",
+    display_text_range: [12, 25],
+    in_reply_to_screen_name: "alice",
+    entities,
+  };
+  const reply = normalizeTweet({rest_id: "5", legacy: {...legacy, in_reply_to_status_id_str: "4"}});
+  assert.equal(reply.reply_text_start, 12);
+  assert.deepEqual(reply.reply_to.map(({screen_name}) => screen_name), ["alice", "bob"]);
+  assert.equal(reply.full_text.slice(reply.reply_text_start), "@carol thanks");
+  assert.deepEqual(normalizeTweet({rest_id: "5", legacy: {...legacy, display_text_range: [0, 25]}}).reply_to, []);
+  assert.equal(normalizeTweet({rest_id: "6", legacy: {full_text: "RT @alice: thanks"}}).manual_retweet, "alice");
 });
 
 test("authenticated post requests use a configured session and fall back when it fails", async () => {
