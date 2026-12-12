@@ -154,6 +154,39 @@ async function fetchTweet(id, env) {
   return fetchSyndicationTweet(id);
 }
 
+async function fetchMissingPostCounts(tweet) {
+  const id = String(tweet.id_str ?? tweet.id ?? "");
+  if (!/^\d{1,30}$/.test(id) || tweet.__typename === "TweetTombstone" || tweet.user?.protected) return {};
+  const fields = Object.entries({
+    reply_count: "replies",
+    retweet_count: "retweets",
+    favorite_count: "likes",
+    view_count: "views",
+    bookmark_count: "bookmarks",
+    quote_count: "quotes",
+  }).filter(([field, name]) => tweet[field] == null && tweet.stats?.[name] == null &&
+    (name !== "views" || tweet.views?.count == null));
+  if (!fields.length) return {};
+
+  try {
+    const bytes = await fetchFromX("https://api.fxtwitter.com/status/" + id, {
+      accept: "application/json",
+      maxBytes: TWEET_MAX_BYTES,
+      cacheTtl: 300,
+      timeoutMs: 2_000,
+      serviceName: "FxTwitter",
+    });
+    const record = JSON.parse(new TextDecoder().decode(bytes)).tweet;
+    if (String(record?.id) !== id || record.author?.protected) return {};
+    return Object.fromEntries(fields.flatMap(([field, name]) => {
+      const count = record[name];
+      return Number.isSafeInteger(count) && count >= 0 ? [[field, count]] : [];
+    }));
+  } catch {
+    return {};
+  }
+}
+
 async function fetchConversation(target, tweet, env) {
   const sessions = loadSessions(env);
   if (!sessions.length || (!target.replies && !tweet?.in_reply_to_status_id_str)) return {};
@@ -826,10 +859,13 @@ async function postPage(target, currentUrl, env) {
     id_str: id,
     user,
   };
-  const [stock] = await Promise.all([
+  const shown = enrichedTweet.retweeting ?? enrichedTweet;
+  const [stock, counts] = await Promise.all([
     fetchStock(enrichedTweet, env),
+    fetchMissingPostCounts(shown),
     unfurlPreviewLinks(enrichedTweet, conversation.ancestors, conversation.replies),
   ]);
+  Object.assign(shown, counts);
   if (stock) enrichedTweet.stock = stock;
   const displayName = user?.name ?? (username ? `@${username}` : "X post");
   const title = `${displayName} on X`;

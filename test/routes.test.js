@@ -736,7 +736,7 @@ test("profile requests use X page metadata when timeline syndication is rate-lim
   }
 });
 
-test("post requests combine the syndication record with profile details", async () => {
+test("post requests supplement missing syndication counts without replacing values", async () => {
   const post = {
     __typename: "Tweet",
     id_str: "123",
@@ -771,12 +771,17 @@ test("post requests combine the syndication record with profile details", async 
       return Response.json(post);
     }
     if (url.hostname === "syndication.twitter.com") return new Response(html);
+    if (url.hostname === "api.fxtwitter.com" && url.pathname === "/status/123") {
+      return Response.json({tweet: {
+        id: "123", replies: 0, retweets: 13, likes: 999, views: 999, bookmarks: 999, quotes: 1,
+      }});
+    }
     throw new Error(`unexpected fetch: ${url.href}`);
   };
 
   try {
     const response = await handleRequest(
-      discordRequest("https://x.com.coolsite.cv/alice/status/123"),
+      discordRequest("https://x.com.coolsite.cv/alice/status/123?v"),
     );
     const body = await response.text();
     assert.equal(response.status, 200);
@@ -793,6 +798,9 @@ test("post requests combine the syndication record with profile details", async 
     assert.match(text, /\[[^\]]*Dec 10, 2026\]\(https:\/\/x\.com\/alice\/status\/123\)/);
     assert.match(text, /\[80 Views\]\(https:\/\/x\.com\/alice\/status\/123\/analytics\)/);
     assert.match(text, /<:bookmark:1580600648775500017> 2/);
+    assert.match(text, /\[0\]\(https:\/\/x\.com\/intent\/tweet\?in_reply_to=123\)/);
+    assert.match(text, /\[13\]\(https:\/\/x\.com\/intent\/retweet\?tweet_id=123\)/);
+    assert.match(text, /\[1 Quote Tweet\]\(https:\/\/x\.com\/alice\/status\/123\/quotes\)/);
   } finally {
     globalThis.fetch = originalFetch;
   }
