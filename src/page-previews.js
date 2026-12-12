@@ -1,0 +1,362 @@
+import {
+  actionRow,
+  compactPost,
+  limitedText,
+  linkButton,
+  markdownLabel,
+  mediaGallery,
+  section,
+  separator,
+  textDisplay,
+} from "./component-embeds.js";
+import {EMOJI, formatCount, formatTextWithEntities, userBadges} from "./format.js";
+import {normalizeAbout, normalizeUser, timelineTweets} from "./normalize.js";
+import {profileImage} from "./profile.js";
+
+const usertabs = {
+  followers: ["Followers", "followersQuery", true],
+  following: ["Following", "followingQuery", true],
+  verified_followers: ["Verified Followers", "verifiedFollowersQuery", true],
+  retweeters: ["Retweets", "Retweeters"],
+  retweets: ["Retweets", "Retweeters"],
+  reposts: ["Retweets", "Retweeters"],
+  likes: ["Likes", "Favoriters"],
+};
+
+const adminbadge = "<:admin1:1580635985069473862><:admin2:1580635981999243295>";
+const modbadge = "<:mod1:1580635978819702784><:mod2:1580635976982597702>";
+const rulebadges = [
+  "<:rule1:1580633503010394283>",
+  "<:rule2:1580633500716114102>",
+  "<:rule3:1580633498463502379>",
+];
+const dateformat = new Intl.DateTimeFormat("en", {
+  month: "long",
+  day: "2-digit",
+  year: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+  second: "2-digit",
+  hourCycle: "h23",
+  timeZone: "UTC",
+});
+
+function value(input) {
+  return typeof input === "string" ? input.trim() : "";
+}
+
+function date(value, withtime = false) {
+  if (!value) return "";
+  const timestamp = /^\d+$/.test(String(value)) ? Number(value) : value;
+  const parsed = new Date(timestamp);
+  if (!Number.isFinite(parsed.getTime())) return "";
+  const parts = Object.fromEntries(dateformat.formatToParts(parsed).map(({type, value}) => [type, value]));
+  const label = `${parts.month} ${parts.day}, ${parts.year}`;
+  return withtime ? `${label} ${parts.hour}:${parts.minute}:${parts.second} UTC` : label;
+}
+
+/*//////////////////////////////////////////////////////////////////////*/
+
+function preview(title, description, image, required, optional = []) {
+  return {title, description, image, required, optional};
+}
+
+function pageheading(depth, title, description) {
+  return textDisplay(["#".repeat(depth) + " " + markdownLabel(title), description].filter(Boolean).join("\n"));
+}
+
+export function missingPreview() {
+  const description = "Hmm...this page doesn’t exist. Try searching for something else.";
+  return {
+    ...preview("Page not found", description, null, [
+      textDisplay("-# " + description),
+      actionRow([linkButton("Search", "https://x.com/search")]),
+    ]),
+    status: 404,
+  };
+}
+
+export function metadataPreview(metadata) {
+  const title = value(metadata?.title);
+  if (metadata?.status === 404 || metadata?.status === 410 || /^(?:Page not found|This page doesn[’']t exist)(?:[.!]|\s*(?:[\/|]\s*X)?$)/i.test(title)) {
+    return missingPreview();
+  }
+  const description = typeof metadata?.description === "string" ? metadata.description : "";
+  if (!title || !description.trim()) return null;
+  return preview(title, description, metadata.image, [pageheading(1, title, description)]);
+}
+
+function flaggedpage(type) {
+  const conferences = type === "conferences";
+  const title = conferences ? "Conferences" : "Branded Likes Preview";
+  const flag = conferences ? "rweb_conf_dev_enabled" : "branded_like_preview_enabled";
+  const description = "You must have the flag " + "``" + flag + "`` set to ``true`` to view this page.";
+  const heading = conferences ? "## <:twitter:1580714581058125865> " : "# ";
+  return preview(title, description, null, [textDisplay(heading + title + "\n" + description)]);
+}
+
+async function chatpreview(target, pageMetadata) {
+  const data = await pageMetadata();
+  if (data?.status === 404 || data?.status === 410) return missingPreview();
+
+  const title = value(data?.groupName) ||
+    value(data?.title).replace(/\s*(?:\/|\||on)\s*X$/i, "").trim();
+  const name = title && !/^(?:X(?:\s*-\s*The Everything App)?|Log in|Sign up|Join (?:a |the )?(?:group )?chat)$/i.test(title)
+    ? title
+    : "Group chat invite";
+  const members = formatCount(data?.memberCount);
+  const inviter = value(data?.inviter);
+  const description = inviter
+    ? `${inviter} has invited you to join ${name}`
+    : value(data?.description) || value(data?.welcomeMessage) || "Join the group chat on X.";
+  const lines = [
+    "## <:joinchat:1580885898789265418> " + markdownLabel(name),
+    members !== null && `-# ${members} ${members === "1" ? "member" : "members"}`,
+    "-# " + description,
+  ].filter(Boolean);
+  return preview(name, description, data?.image, [
+    textDisplay(lines.join("\n")),
+    actionRow([linkButton("Join Chat", target.originalUrl)]),
+  ]);
+}
+
+/*//////////////////////////////////////////////////////////////////////*/
+
+function userresult(data) {
+  return data?.user?.result ?? data?.user_result_by_screen_name?.result;
+}
+
+async function aboutpreview(target, readQuery) {
+  const [aboutdata, userdata] = await Promise.all([
+    readQuery("AboutAccountQuery", {screenName: target.username}),
+    readQuery("UserByScreenName", {screen_name: target.username, withSafetyModeUserFields: true}),
+  ]);
+  const result = userresult(aboutdata);
+  const about = normalizeAbout(aboutdata);
+  const user = normalizeUser(userresult(userdata)) ?? normalizeUser(result);
+  if (!about && !user?.screen_name) return null;
+
+  const title = `About @${user?.screen_name ?? target.username}`;
+  const created = date(user?.created_at ?? result?.core?.created_at, true);
+  const changed = date(result?.about_profile?.username_changes?.last_changed_at_msec, true);
+  const changes = about?.usernameChanges;
+  const lines = [
+    created && `${EMOJI.joinDate} Date joined\n-# ${created}`,
+    about?.basedIn && `${EMOJI.location} Account based in\n-# ${about.basedIn}`,
+    changes > 0 && `<:mention:1580694325472268410> ${changes} username ${changes === 1 ? "change" : "changes"}${changed ? "\n-# Last on " + changed : ""}`,
+    about?.source && `<:globe2:1580694328139841606> Connected via\n-# ${about.source}`,
+  ].filter(Boolean);
+  const image = profileImage(user);
+  return preview(title, lines.join("\n"), image, [
+    section(["## " + markdownLabel(title), ...lines].join("\n"), image),
+  ]);
+}
+
+function userentries(data, limit = 10) {
+  const users = [];
+  const seen = new Set();
+  const visit = (node) => {
+    if (!node || typeof node !== "object" || users.length >= limit) return;
+    const entry = node.itemContent ?? node.item_content ?? node;
+    const raw = entry.user_results?.result ?? entry.userResult?.result ?? entry.user_result?.result;
+    if (raw) {
+      const user = normalizeUser(raw);
+      const handle = user?.screen_name;
+      if (handle && !seen.has(handle.toLowerCase())) {
+        seen.add(handle.toLowerCase());
+        const role = entry.community_role ?? entry.role ?? node.community_role ?? node.role ??
+          raw.community_role ?? raw.community_relationship?.role ?? raw.relationship?.role;
+        users.push({user, role});
+      }
+      return;
+    }
+    for (const child of Object.values(node)) visit(child);
+  };
+  visit(data);
+  return users;
+}
+
+function listusers(title, users, {join, admin, moderators = new Set(), showbio = false} = {}) {
+  const entries = users.map(({user, role}) => {
+    const username = user.screen_name;
+    const name = markdownLabel(value(user.name) || "@" + username);
+    const order = value(role?.role ?? role).toLowerCase();
+    const badge = order.includes("admin") || username.toLowerCase() === admin?.toLowerCase()
+      ? adminbadge
+      : order.includes("moderator") || moderators.has(username.toLowerCase()) ? modbadge : "";
+    const identity = `**${name}**${badge ? " " + badge : ""}\n-# [@${username}](https://x.com/${username})`;
+    const rawbio = value(user.description);
+    const bio = formatTextWithEntities(rawbio, user.entities?.description, user.resolved_links).replace(/\s+/g, " ");
+    const details = limitedText(bio, 75, "https://x.com/" + username);
+    return showbio && rawbio ? `${identity}\n-# ${details}` : identity;
+  });
+  return preview(title, entries.length ? entries.join("\n") : "No users to display.", null, [
+    textDisplay([`### ${title}`, ...entries].join("\n")),
+    join && actionRow([linkButton("Join Community", join)]),
+  ]);
+}
+
+/*//////////////////////////////////////////////////////////////////////*/
+
+function banner(data) {
+  return data.custom_banner_media_results?.result?.media_info?.original_img_url ??
+    data.custom_banner_media?.media_info?.original_img_url ??
+    data.default_banner_media_results?.result?.media_info?.original_img_url ??
+    data.default_banner_media?.media_info?.original_img_url ??
+    data.banner_url;
+}
+
+function countlabel(value, singular, plural = singular + "s") {
+  const count = formatCount(value);
+  return count === null ? "" : `**${count}** ${count === "1" ? singular : plural}`;
+}
+
+function communityresult(data) {
+  return data?.community_results_by_rest_id?.result ?? data?.community_result?.result;
+}
+
+function communityabout(community) {
+  const created = date(community.created_at_ms ?? community.created_at_msec ?? community.created_at);
+  const creator = normalizeUser(community.creator_results?.result)?.screen_name;
+  const policy = value(community.join_policy).toLowerCase();
+  const jointext = {
+    open: "Anyone can join this Community.",
+    closed: "Requests to join must be approved by a moderator.",
+    restricted: "Requests to join must be approved by a moderator.",
+    inviteonly: "An invitation is required to join this Community.",
+  }[policy.replace(/[^a-z]/g, "")];
+  const rules = (community.rules ?? []).map((rule, index) => {
+    const title = value(rule.name ?? rule.title);
+    const description = value(rule.description);
+    if (!title) return "";
+    return `${rulebadges[index] ?? (index + 1) + "."} **${markdownLabel(title)}**${description ? "\n-# " + description : ""}`;
+  }).filter(Boolean);
+  return [
+    "### Community Info",
+    value(community.description ?? community.core?.description),
+    "<:users:1580631279899254794> Only members can post.",
+    "<:globe:1580631276799656166> **All Communities are publicly visible.**",
+    jointext && "-# " + jointext,
+    (created || creator) && `-# ${EMOJI.joinDate} Created${created ? " " + created : ""}${creator ? ` by [**@${creator}**](https://x.com/${creator})` : ""}`,
+    rules.length && "### Rules",
+    rules.length && "These are set and enforced by Community admins and are in addition to [X’s rules](https://help.x.com/rules-and-policies/twitter-rules).",
+    ...rules,
+  ].filter(Boolean).join("\n");
+}
+
+async function communitypreview({id, tab}, readQuery) {
+  const join = `https://x.com/i/communities/${id}/join`;
+  const query = {
+    members: "communityMembersQuery",
+    moderators: "communityModeratorsQuery",
+    about: "CommunityRulesQuery",
+  }[tab] ?? "communityTimelineQuery";
+  const params = {communityId: id};
+  const [data, body, moderatorData] = await Promise.all([
+    readQuery("CommunityByRestId", params),
+    readQuery(query, tab === "about" ? params : {...params, count: 20}),
+    tab === "members" ? readQuery("communityModeratorsQuery", {...params, count: 30}) : null,
+  ]);
+  const primary = communityresult(data);
+  const extras = communityresult(body);
+  const community = primary || extras ? {...extras, ...primary, rules: extras?.rules ?? primary?.rules} : null;
+
+  if (tab === "members" || tab === "moderators") {
+    if (!body) return null;
+    const title = tab === "members" ? "Members" : "Moderators";
+    const admin = normalizeUser(community?.admin_results?.result ?? community?.creator_results?.result)?.screen_name;
+    const moderators = new Set(userentries(moderatorData ?? (tab === "moderators" ? body : null), 30)
+      .map(({user}) => user.screen_name.toLowerCase()));
+    return listusers(title, userentries(body), {join, admin, moderators});
+  }
+
+  const title = value(community?.name ?? community?.core?.name);
+  if (!title) return null;
+  const description = value(community.description ?? community.core?.description);
+  const image = banner(community);
+  const members = countlabel(community.member_count, "Member");
+  const required = [
+    image && mediaGallery([image]),
+    pageheading(2, title, [description, members && "-# " + members].filter(Boolean).join("\n")),
+    actionRow([linkButton("Join", join)]),
+  ];
+  if (tab === "about") {
+    return preview(title, description, image, [...required, separator(), textDisplay(communityabout(community))]);
+  }
+  const pinned = new Set([
+    ...(community.pinned_tweet_ids ?? []),
+    community.pinned_tweet_id,
+    community.pinned_tweet_results?.result?.rest_id,
+  ].filter(Boolean).map(String));
+  const posts = timelineTweets(body).slice(0, 3).map((tweet) => compactPost(tweet, {
+    metrics: false,
+    heading: tweet.pinned || pinned.has(String(tweet.id_str))
+      ? "<:pinned:1580334518039085266> Pinned by Community mods" : undefined,
+  }));
+  return preview(title, description, image, required, posts.map((post) => [separator(), post]));
+}
+
+async function twitterlist({id, slug, username, tab}, readQuery) {
+  const data = id
+    ? await readQuery("ListByIdQuery", {listId: id})
+    : await readQuery("listSlugRedirectQuery", {screenName: username, slug});
+  const list = data?.list_by_rest_id_v2 ?? data?.list?.result ?? userresult(data)?.owned_list;
+  if (!list || /^private$/i.test(list.mode ?? list.accessibility ?? "") || list.private === true) return null;
+  const title = value(list.name);
+  if (!title) return null;
+  const listId = id ?? list.rest_id;
+  if (tab === "members" || tab === "subscribers" || tab === "followers") {
+    const members = tab === "members";
+    const body = await readQuery(members ? "listMembersQuery" : "listSubscribersQuery", {listId, count: 10});
+    return body ? listusers(members ? "Members" : "Followers", userentries(body)) : null;
+  }
+  const posts = timelineTweets(await readQuery("ListTimeline", {listId, count: 5}));
+  const description = value(list.description);
+  const image = banner(list);
+  const owner = normalizeUser(list.owner_results?.result ?? list.user_results?.result);
+  const ownername = owner?.screen_name && `-# **${markdownLabel(owner.name ?? owner.screen_name)}** [@${owner.screen_name}](https://x.com/${owner.screen_name})`;
+  const counts = [
+    countlabel(list.member_count ?? Number.parseInt(list.members_context, 10), "Member"),
+    countlabel(list.subscriber_count ?? Number.parseInt(list.followers_context, 10), "Follower"),
+  ].filter(Boolean).join("    ");
+  const required = [
+    image && mediaGallery([image]),
+    pageheading(3, title, [description, ownername, counts && "-# " + counts].filter(Boolean).join("\n")),
+  ];
+  const recent = posts.slice(0, 3).map((tweet) => compactPost(tweet, {metrics: false}));
+  return preview(title, description, image, required, recent.length ? [[separator(), recent[0]], ...recent.slice(1)] : []);
+}
+
+async function userlist({tab, id, username}, readQuery) {
+  const spec = usertabs[tab];
+  if (!spec) return null;
+  const [title, query, isprofile] = spec;
+  const params = isprofile ? {screenName: username} : {tweetId: id};
+  const [data, account] = await Promise.all([
+    readQuery(query, {...params, count: 10, includePromotedContent: false}),
+    isprofile ? readQuery("UserByScreenName", {screen_name: username, withSafetyModeUserFields: true}) : null,
+  ]);
+  if (isprofile && normalizeUser(userresult(account))?.protected) return null;
+  return data ? listusers(title, userentries(data), {showbio: isprofile}) : null;
+}
+
+export async function specializedPreview(target, {readQuery, pageMetadata}) {
+  switch (target.type) {
+    case "conferences":
+    case "branded-likes":
+      return flaggedpage(target.type);
+    case "about-user":
+      return aboutpreview(target, readQuery);
+    case "community":
+      return communitypreview(target, readQuery);
+    case "list":
+      return twitterlist(target, readQuery);
+    case "user-list":
+      return userlist(target, readQuery);
+    case "chat-invite":
+      return chatpreview(target, pageMetadata);
+    default:
+      return metadataPreview(await pageMetadata());
+  }
+}
+
