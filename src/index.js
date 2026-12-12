@@ -14,7 +14,7 @@ import {
 import { loadSessions } from "./sessions.js";
 import { graphql } from "./x-graphql.js";
 import { unfurlPreviewLinks } from "./unfurl.js";
-import { metadataPreview, missingPreview, specializedPreview } from "./page-previews.js";
+import { metadataPreview, missingPreview, specializedPreview, unavailablePreview } from "./page-previews.js";
 import {
   dominantColorFromImage,
   escapeHtml,
@@ -402,10 +402,8 @@ function parseXProfilePage(html, target) {
       ? normalizeMonthYear(metadata.get("twitter:data2"))
       : undefined;
   const sourceDate = new Date(source?.createdAtMs);
-  const createdAt =
-    Number.isFinite(source?.createdAtMs) && !Number.isNaN(sourceDate.getTime())
-      ? sourceDate.toISOString()
-      : joined;
+  const hasExactDate = Number.isFinite(source?.createdAtMs) && !Number.isNaN(sourceDate.getTime());
+  const createdAt = hasExactDate ? sourceDate.toISOString() : joined;
   const location =
     typeof source?.location === "string" ? source.location.trim() : undefined;
   const verifiedLabelType =
@@ -427,6 +425,7 @@ function parseXProfilePage(html, target) {
       ...(avatar ? { profile_image_url_https: avatar } : {}),
       ...(banner ? { profile_banner_url: banner } : {}),
       ...(createdAt ? { created_at: createdAt } : {}),
+      ...(!hasExactDate && joined ? {created_at_precision: "month"} : {}),
       ...(source?.followers !== undefined ? { followers_count: source.followers } : {}),
       ...(source?.following !== undefined ? { friends_count: source.following } : {}),
       ...(source?.tweets !== undefined
@@ -881,15 +880,17 @@ async function specializedPage(target, currentUrl, originalUrl, env) {
   };
   const readTweet = (id) => fetchAuthenticatedTweet(id, env).catch(() => null);
   const readHistory = (username) => fetchUsernameHistory(username, env);
-  const preview = await specializedPreview({...target, originalUrl}, {readQuery, readTweet, pageMetadata, readHistory});
-  if (preview) return previewResponse(preview, currentUrl, originalUrl, target.guest);
-  const metadata = await pageMetadata();
-  const fallback = metadataPreview(metadata);
-  if (fallback) return previewResponse(fallback, currentUrl, originalUrl, target.guest);
-  if (metadata?.status === 404 || metadata?.status === 410) {
-    return previewResponse(missingPreview(), currentUrl, originalUrl, target.guest);
-  }
-  return htmlResponse(pageHtml({title: "X", description: "", currentUrl, originalUrl, guest: target.guest}));
+  const readProfile = async (username) => {
+    try {
+      const {user} = await fetchXProfilePage({username});
+      return user?.created_at && user.screen_name?.toLowerCase() === username.toLowerCase() ? user : null;
+    } catch {
+      return null;
+    }
+  };
+  const preview = await specializedPreview({...target, originalUrl}, {readQuery, readTweet, pageMetadata, readHistory, readProfile});
+  const fallback = preview ?? metadataPreview(await pageMetadata()) ?? unavailablePreview();
+  return previewResponse(fallback, currentUrl, originalUrl, target.guest);
 }
 
 async function fetchUsernameHistory(username, env) {

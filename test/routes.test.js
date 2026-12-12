@@ -853,6 +853,33 @@ test("about previews show matching username history and self-published contact d
   assert.deepEqual(empty.optional.filter(Boolean), []);
 });
 
+test("about requests can use public profile details when the about query is unavailable", async (context) => {
+  context.mock.method(globalThis, "fetch", async (input) => {
+    assert.equal(String(input), "https://x.com/froh");
+    return new Response([
+      '<meta property="og:title" content="Froh Matos (@Froh) / X">',
+      '<meta name="twitter:label2" content="Date joined">',
+      '<meta name="twitter:data2" content="April 2009">',
+    ].join("\n"));
+  });
+  const response = await handleRequest(discordRequest("https://x.com.coolsite.cv/froh/about"));
+  const component = getComponentEmbed(await response.text());
+  assert.match(component.components[0].content, /About @Froh\n<:joindate:\d+> Date joined\n-# April 2009$/);
+});
+
+test("generic X metadata gets the temporary failure preview", async (context) => {
+  context.mock.method(globalThis, "fetch", async () => new Response([
+    '<meta property="og:title" content="X">',
+    '<meta name="description" content="The everything app">',
+  ].join("\n")));
+  const response = await handleRequest(discordRequest("https://x.com.coolsite.cv/settings/notifications?test"));
+  const component = getComponentEmbed(await response.text());
+  assert.deepEqual(component.components, [{
+    type: 10,
+    content: "**Oops!**\n-# Couldn't load this embed. This might be a temporary issue so try appending a url parameter like ``?test`` to refresh it.",
+  }]);
+});
+
 test("tweet detail keeps the ancestor chain and displays five direct replies only by request", async (context) => {
   const calls = [];
   const user = {rest_id: "3", core: {screen_name: "alice", name: "Alice"}};

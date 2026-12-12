@@ -12,7 +12,7 @@ import {
   textDisplay,
   titleAction,
 } from "./component-embeds.js";
-import {EMOJI, formatCount, formatTextWithEntities, hasMediaWarning, linkedText, literalMarkdown, userBadges} from "./format.js";
+import {EMOJI, formatCount, formatDate, formatTextWithEntities, hasMediaWarning, linkedText, literalMarkdown, userBadges} from "./format.js";
 import {normalizeAbout, normalizeArticle, normalizeSpotlights, normalizeUser, timelineTweets} from "./normalize.js";
 import {profileImage} from "./profile.js";
 
@@ -79,13 +79,18 @@ export function missingPreview() {
   };
 }
 
+export function unavailablePreview() {
+  const description = "Couldn't load this embed. This might be a temporary issue so try appending a url parameter like ``?test`` to refresh it.";
+  return preview("Oops!", description, null, [textDisplay("**Oops!**\n-# " + description)]);
+}
+
 export function metadataPreview(metadata) {
   const title = value(metadata?.title);
   if (metadata?.status === 404 || metadata?.status === 410 || /^(?:Page not found|This page doesn[’']t exist)(?:[.!]|\s*(?:[\/|]\s*X)?$)/i.test(title)) {
     return missingPreview();
   }
   const description = typeof metadata?.description === "string" ? metadata.description : "";
-  if (!title || !description.trim()) return null;
+  if (!title || !description.trim() || /^X(?:\s+-\s+The Everything App)?(?:\s*[/|]\s*X)?$/i.test(title)) return null;
   return preview(title, description, metadata.image, [pageheading(1, title, description)]);
 }
 
@@ -142,7 +147,7 @@ function usernameHistory(data, user) {
   return rows.map(({name, first, last}) => `${name}: ${first}${last && last !== first ? " - " + last : ""}`);
 }
 
-async function aboutpreview(target, readQuery, readHistory) {
+async function aboutpreview(target, readQuery, readHistory, readProfile) {
   const [aboutdata, userdata, spotlightdata, historydata] = await Promise.all([
     readQuery("AboutAccountQuery", {screenName: target.username}),
     readQuery("UserByScreenName", {screen_name: target.username, withSafetyModeUserFields: true}),
@@ -152,20 +157,27 @@ async function aboutpreview(target, readQuery, readHistory) {
   const result = userresult(aboutdata);
   const about = normalizeAbout(aboutdata);
   const user = normalizeUser(userresult(userdata)) ?? normalizeUser(result);
-  if (!about && !user?.screen_name) return null;
 
-  const title = `About @${user?.screen_name ?? target.username}`;
-  const created = date(user?.created_at ?? result?.core?.created_at, true);
+  const published = user?.created_at ?? result?.core?.created_at;
+  const publishedDate = date(published, true);
+  const profile = publishedDate ? null : await readProfile?.(target.username);
+  const title = `About @${user?.screen_name ?? profile?.screen_name ?? target.username}`;
+  const created = publishedDate || (profile?.created_at_precision === "month"
+    ? formatDate(profile.created_at, {month: "long", year: "numeric"})
+    : date(profile?.created_at, true));
+  const location = !about?.basedIn && profile?.location;
   const changed = date(result?.about_profile?.username_changes?.last_changed_at_msec, true);
   const changes = about?.usernameChanges;
   const lines = [
     created && `${EMOJI.joinDate} Date joined\n-# ${created}`,
     about?.basedIn && `${EMOJI.location} Account based in\n-# ${about.basedIn}`,
+    location && `${EMOJI.location} Profile location\n${smallText(literalMarkdown(location))}`,
     changes > 0 && `<:mention:1580694325472268410> ${changes} username ${changes === 1 ? "change" : "changes"}${changed ? "\n-# Last on " + changed : ""}`,
     about?.source && `<:globe2:1580694328139841606> Connected via\n-# ${about.source}`,
   ].filter(Boolean);
-  const image = profileImage(user);
-  const history = usernameHistory(historydata, user).slice(0, 30);
+  const image = profileImage(user) ?? profileImage(profile);
+  const history = usernameHistory(historydata, user?.id_str ? user : profile).slice(0, 30);
+  if (!user?.screen_name && !profile?.screen_name && !lines.length && !history.length) return null;
   const {email, phone} = (user?.protected ? null : normalizeSpotlights(spotlightdata).locationSpotlight) ?? {};
   const contact = [
     /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(email ?? "") && email,
@@ -384,7 +396,7 @@ async function articlepreview(target, readQuery, readTweet) {
   return preview(article.title, article.preview, spoiler ? null : article.image, articleComponents(article, target.originalUrl, spoiler));
 }
 
-export async function specializedPreview(target, {readQuery, readTweet, pageMetadata, readHistory}) {
+export async function specializedPreview(target, {readQuery, readTweet, pageMetadata, readHistory, readProfile}) {
   switch (target.type) {
     case "article":
       return articlepreview(target, readQuery, readTweet);
@@ -392,7 +404,7 @@ export async function specializedPreview(target, {readQuery, readTweet, pageMeta
     case "branded-likes":
       return flaggedpage(target.type);
     case "about-user":
-      return aboutpreview(target, readQuery, readHistory);
+      return aboutpreview(target, readQuery, readHistory, readProfile);
     case "removed-bio": {
       const description = "Extended bios were unfortunately removed server-side :(";
       return preview("Removed", description, null, [textDisplay("**Removed**\n-# " + description)]);
