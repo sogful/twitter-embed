@@ -1,5 +1,5 @@
 import { Image } from "imagescript";
-import { normalizedUsername, resolveTarget, xEquivalentUrl } from "./routes.js";
+import { guestLink, normalizedUsername, resolveTarget, xEquivalentUrl } from "./routes.js";
 
 export { resolveTarget } from "./routes.js";
 import {
@@ -671,7 +671,9 @@ function pageHtml({
   currentUrl,
   originalUrl,
   componentEmbed,
+  guest = false,
 }) {
+  if (guest) originalUrl = guestLink(originalUrl);
   const safeTitle = String(title).slice(0, 256);
   const shortened = description.length > 4000;
   const safeDescription = shortened ? description.slice(0, 3999).trimEnd() : description;
@@ -777,6 +779,7 @@ async function profilePage(target, currentUrl, env) {
       currentUrl,
       originalUrl,
       componentEmbed,
+      guest: target.guest,
     }),
   );
 }
@@ -793,7 +796,7 @@ async function postPage(target, currentUrl, env) {
   const {id} = target;
   const tweet = await fetchTweet(id, env);
   if (!tweet || !(tweet.id_str || tweet.id || tweet.text || tweet.full_text)) {
-    return previewResponse(missingPreview(), currentUrl, "https://x.com/i/web/status/" + id);
+    return previewResponse(missingPreview(), currentUrl, "https://x.com/i/web/status/" + id, target.guest);
   }
 
   if (tweet.__typename === "TweetTombstone" || tweet.user?.protected) {
@@ -833,7 +836,7 @@ async function postPage(target, currentUrl, env) {
   const title = `${displayName} on X`;
   const description = postDescription(enrichedTweet) || title;
   const originalUrl = postOriginalUrl(tweet, id);
-  const componentEmbed = postComponentEmbed(enrichedTweet, id, originalUrl, null, conversation);
+  const componentEmbed = postComponentEmbed(enrichedTweet, id, originalUrl, null, conversation, target.guest);
 
   return htmlResponse(
     pageHtml({
@@ -844,6 +847,7 @@ async function postPage(target, currentUrl, env) {
       currentUrl,
       originalUrl,
       componentEmbed,
+      guest: target.guest,
     }),
   );
 }
@@ -851,14 +855,14 @@ async function postPage(target, currentUrl, env) {
 function unavailablePostResponse(tweet, target, currentUrl) {
   const originalUrl = postOriginalUrl(tweet, target.id);
   const description = tweet?.notice?.text ?? "This post is unavailable.";
-  const componentEmbed = postComponentEmbed(tweet, target.id, originalUrl);
-  return htmlResponse(pageHtml({title: "Post on X", description, currentUrl, originalUrl, componentEmbed}));
+  const componentEmbed = postComponentEmbed(tweet, target.id, originalUrl, null, {}, target.guest);
+  return htmlResponse(pageHtml({title: "Post on X", description, currentUrl, originalUrl, componentEmbed, guest: target.guest}));
 }
 
-function previewResponse(preview, currentUrl, originalUrl) {
+function previewResponse(preview, currentUrl, originalUrl, guest) {
   const {required, optional, ...metadata} = preview;
-  const componentEmbed = createPayload(required, optional, null, originalUrl);
-  return htmlResponse(pageHtml({...metadata, currentUrl, originalUrl, componentEmbed}));
+  const componentEmbed = createPayload(required, optional, null, originalUrl, guest);
+  return htmlResponse(pageHtml({...metadata, currentUrl, originalUrl, componentEmbed, guest}));
 }
 
 async function specializedPage(target, currentUrl, originalUrl, env) {
@@ -877,14 +881,14 @@ async function specializedPage(target, currentUrl, originalUrl, env) {
   };
   const readTweet = (id) => fetchAuthenticatedTweet(id, env).catch(() => null);
   const preview = await specializedPreview({...target, originalUrl}, {readQuery, readTweet, pageMetadata});
-  if (preview) return previewResponse(preview, currentUrl, originalUrl);
+  if (preview) return previewResponse(preview, currentUrl, originalUrl, target.guest);
   const metadata = await pageMetadata();
   const fallback = metadataPreview(metadata);
-  if (fallback) return previewResponse(fallback, currentUrl, originalUrl);
+  if (fallback) return previewResponse(fallback, currentUrl, originalUrl, target.guest);
   if (metadata?.status === 404 || metadata?.status === 410) {
-    return previewResponse(missingPreview(), currentUrl, originalUrl);
+    return previewResponse(missingPreview(), currentUrl, originalUrl, target.guest);
   }
-  return htmlResponse(pageHtml({title: "X", description: "", currentUrl, originalUrl}));
+  return htmlResponse(pageHtml({title: "X", description: "", currentUrl, originalUrl, guest: target.guest}));
 }
 
 function intentPage(target, currentUrl) {
@@ -907,6 +911,7 @@ function intentPage(target, currentUrl) {
       currentUrl,
       originalUrl: target.originalUrl,
       componentEmbed,
+      guest: target.guest,
     }),
   );
 }
@@ -957,7 +962,7 @@ export async function handleRequest(request, env = {}) {
     return new Response(null, {
       status: 302,
       headers: {
-        Location: xEquivalentUrl(url),
+        Location: xEquivalentUrl(url, true),
         "Cache-Control": "no-store",
         "X-Content-Type-Options": "nosniff",
       },
@@ -982,7 +987,7 @@ export async function handleRequest(request, env = {}) {
       console.error("Failed to build an X embed preview:", error);
     }
     const response = error instanceof UpstreamError && error.status === 404
-      ? previewResponse(missingPreview(), url.href, xEquivalentUrl(url))
+      ? previewResponse(missingPreview(), url.href, xEquivalentUrl(url), target.guest)
       : errorResponse(error);
     return request.method === "HEAD" ? new Response(null, response) : response;
   }

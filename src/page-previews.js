@@ -12,7 +12,7 @@ import {
   textDisplay,
   titleAction,
 } from "./component-embeds.js";
-import {EMOJI, formatCount, formatTextWithEntities, linkedText, userBadges} from "./format.js";
+import {EMOJI, formatCount, formatTextWithEntities, hasMediaWarning, linkedText, userBadges} from "./format.js";
 import {normalizeAbout, normalizeArticle, normalizeUser, timelineTweets} from "./normalize.js";
 import {profileImage} from "./profile.js";
 
@@ -348,11 +348,14 @@ async function articlepreview(target, readQuery, readTweet) {
   const entity = data?.article_result_by_rest_id?.result;
   const tweetId = entity?.metadata?.tweet_results?.rest_id;
   let article = normalizeArticle(entity);
+  let spoiler = false;
   if (!article && /^\d{1,30}$/.test(tweetId ?? "")) {
-    article = (await readTweet(tweetId))?.article;
+    const tweet = await readTweet(tweetId);
+    article = tweet?.article;
+    spoiler = hasMediaWarning(tweet);
   }
   if (!article) return null;
-  return preview(article.title, article.preview, article.image, articleComponents(article, target.originalUrl));
+  return preview(article.title, article.preview, spoiler ? null : article.image, articleComponents(article, target.originalUrl, spoiler));
 }
 
 export async function specializedPreview(target, {readQuery, readTweet, pageMetadata}) {

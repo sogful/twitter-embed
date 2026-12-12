@@ -45,6 +45,7 @@ export const EMOJI = Object.freeze({
   retweetsDisabled: "<:retweets_dimmed:1581427281866399804>",
   likesDisabled: "<:likes_dimmed:1581427291278286900>",
   bookmarkDisabled: "<:bookmark_disabled:1581424841108619344>",
+  info: "<:info:1581429708971835403>",
 });
 
 const hasValue = (value) => value !== undefined && value !== null && value !== "";
@@ -108,23 +109,39 @@ export function entityDestination(entity, resolved = {}) {
   return resolved[destination] ?? resolved[candidate] ?? destination ?? candidate;
 }
 
-function formatPlainText(text, hidden, resolved) {
-  return text.replace(
-    /https?:\/\/[^\s<>\u3164]+|(?<![\p{L}\p{N}_])(?:@[a-z\d_]{1,15}\b|[#＃][\p{L}\p{M}\p{N}_]+|\$[a-z][a-z\d_]{0,14}\b)/giu,
-    (token) => {
-      if (/^https?:\/\//i.test(token)) {
-        const url = token.match(/^https?:\/\/t\.co\/[a-z\d]+/i)?.[0] ?? token;
-        if (hidden.has(url)) return token.slice(url.length);
-        return (safeEntityUrl(resolved[url]) ?? url) + token.slice(url.length);
-      }
-      if (token.startsWith("@")) return linkedText(token, "https://x.com/" + token.slice(1));
-      const query = encodeURIComponent(token.replace(/^＃/, "#"));
-      return linkedText(token, "https://x.com/search?q=" + query);
-    },
-  );
+export function literalMarkdown(value) {
+  return value
+    .replace(/[\\`*_~|\[\]<>]/g, "\\$&")
+    .replace(/^([ \t]*)(?=#{1,}(?:\s|$)|[-+](?:\s|$)|\d+[.)](?:\s|$))|^([ \t]*)(?=-{2,}$)/gm,
+      (prefix) => prefix + "\u200b");
 }
 
-export function formatTextWithEntities(value, entities, resolved = {}) {
+function formatPlainText(text, hidden, resolved, literal) {
+  const tokens = /https?:\/\/[^\s<>\u3164]+|(?<![\p{L}\p{N}_])(?:@[a-z\d_]{1,15}\b|[#＃][\p{L}\p{M}\p{N}_]+|\$[a-z][a-z\d_]{0,14}\b)/giu;
+  let position = 0;
+  let formatted = "";
+  for (const match of text.matchAll(tokens)) {
+    const token = match[0];
+    const segment = text.slice(position, match.index);
+    formatted += literal ? literalMarkdown(segment) : segment;
+    position = match.index + token.length;
+    if (/^https?:\/\//i.test(token)) {
+      const url = token.match(/^https?:\/\/t\.co\/[a-z\d]+/i)?.[0] ?? token;
+      if (!hidden.has(url)) formatted += safeEntityUrl(resolved[url]) ?? url;
+      const suffix = token.slice(url.length);
+      formatted += literal ? literalMarkdown(suffix) : suffix;
+    } else if (token.startsWith("@")) {
+      formatted += linkedText(token, "https://x.com/" + token.slice(1));
+    } else {
+      const query = encodeURIComponent(token.replace(/^＃/, "#"));
+      formatted += linkedText(token, "https://x.com/search?q=" + query);
+    }
+  }
+  const rest = text.slice(position);
+  return formatted + (literal ? literalMarkdown(rest) : rest);
+}
+
+export function formatTextWithEntities(value, entities, resolved = {}, literal = false) {
   const text = String(value ?? "");
   const characters = Array.from(text);
   const hidden = new Set(entityList(entities, "media").map((item) => item.url));
@@ -149,11 +166,11 @@ export function formatTextWithEntities(value, entities, resolved = {}) {
   for (const replacement of replacements.sort((left, right) => left.start - right.start)) {
     if (replacement.start < position || replacement.end <= replacement.start ||
       replacement.end > text.length) continue;
-    formatted += formatPlainText(text.slice(position, replacement.start), hidden, resolved);
+    formatted += formatPlainText(text.slice(position, replacement.start), hidden, resolved, literal);
     formatted += replacement.value;
     position = replacement.end;
   }
-  return limitNewlines(formatted + formatPlainText(text.slice(position), hidden, resolved)).trim();
+  return limitNewlines(formatted + formatPlainText(text.slice(position), hidden, resolved, literal)).trim();
 }
 
 export function formatPostText(tweet) {
@@ -186,6 +203,7 @@ export function formatPostText(tweet) {
       ? {...entity, indices: entity.indices.map((index) => index - offset)}
       : {...entity, from_index: entity.from_index - offset, to_index: entity.to_index - offset}) : urls, media},
     resolved,
+    true,
   );
 }
 
@@ -276,7 +294,15 @@ function postMediaInfo(tweet) {
   return `${EMOJI.media} ${label}`;
 }
 
-export function postImage(tweet) {
+export function hasMediaWarning(tweet) {
+  const warned = [tweet, ...(tweet?.mediaDetails ?? []), ...(tweet?.extended_entities?.media ?? []), ...(tweet?.entities?.media ?? [])];
+  return warned.some((item) => item?.possibly_sensitive === true ||
+    [item?.sensitive_media_warning, item?.ext_sensitive_media_warning].some((warning) =>
+      warning === true || (warning && Object.values(warning).some(Boolean))));
+}
+
+export function postImage(tweet, allowSensitive = false) {
+  if (!allowSensitive && hasMediaWarning(tweet)) return null;
   const candidates = [
     tweet?.video?.poster,
     tweet?.photos?.[0]?.url,
@@ -287,7 +313,7 @@ export function postImage(tweet) {
     tweet?.card?.binding_values?.thumbnail_image_original?.image_value?.url,
     tweet?.card_details?.image,
     tweet?.article?.image,
-    tweet?.quoting ? postImage({ ...tweet.quoting, quoting: null }) : null,
+    tweet?.quoting ? postImage({...tweet.quoting, quoting: null}, allowSensitive) : null,
   ];
 
   for (const candidate of candidates) {

@@ -172,7 +172,7 @@ test("component payloads stay within Discord limits and escape script-closing te
     }),
   ).component;
   assert.equal(intent.type, 17);
-  assert.match(intent.components[0].content, /\[Open on X\]\(https:\/\/x\.com\/intent\/tweet\)/);
+  assert.equal(intent.components[0].content, "## Write a post [\\[Open on X\\]](https://x.com/intent/tweet)");
 });
 
 test("profile syndication data parses the account matching the timeline header", () => {
@@ -305,6 +305,7 @@ test("a shortened tweet links to itself and a shortened quote links to the quote
   };
   const payload = postComponentEmbed(tweet, "123", "https://x.com/alice/status/123");
   assert.ok(Buffer.byteLength(payload) <= 3000);
+  assert.ok(Buffer.byteLength(payload) >= 2975);
   assert.match(payload, /… \[Show more\]\(https:\/\/x\.com\/alice\/status\/123\)/);
   assert.match(payload, /… \[Show more\]\(https:\/\/x\.com\/bob\/status\/456\)/);
 
@@ -312,6 +313,82 @@ test("a shortened tweet links to itself and a shortened quote links to the quote
   const compact = compactPost({id_str: "123", text: original});
   assert.match(compact.content, /already ends with…/);
   assert.doesNotMatch(compact.content, /Show more/);
+});
+
+test("guest aliases preserve tweet tabs while rewriting twitter links", async () => {
+  const base = "https://x.com.coolsite.cv/alice/status/123";
+  for (const alias of ["?nitter", "/nitter", "/guest", "/anon", "/anonymous"]) {
+    assert.deepEqual(target(base + alias), {type: "post", id: "123", guest: true});
+  }
+  const request = new Request(base + "/replies/guest?sort_replies=liked");
+  const redirect = await handleRequest(request);
+  assert.equal(redirect.headers.get("location"), "https://ruf.st/alice/status/123?sort_replies=likes");
+  const tweet = {
+    id_str: "123",
+    user: {screen_name: "alice"},
+    created_at: "2026-01-01T10:00:00Z",
+    text: "@bob https://twitter.com/bob https://example.org/",
+    photos: [{url: "https://pbs.twimg.com/media/photo.jpg"}],
+    reply_count: 1,
+  };
+  const payload = postComponentEmbed(tweet, "123", base, null, {}, true);
+  assert.doesNotMatch(payload, /https:\/\/(?:x|twitter)\.com/);
+  assert.match(payload, /https:\/\/ruf\.st\/alice\/status\/123/);
+  assert.match(payload, /https:\/\/ruf\.st\/intent\/tweet\?in_reply_to=123/);
+  assert.match(payload, /https:\/\/ruf\.st\/bob/);
+  assert.match(payload, /https:\/\/example\.org\//);
+  assert.match(payload, /https:\/\/pbs\.twimg\.com\/media\/photo\.jpg/);
+});
+
+test("tweet formatting neutralizes markdown but preserves generated links and timestamp neighbors", () => {
+  const post = compactPost({
+    id_str: "123", user: {screen_name: "alice_"}, created_at: "2026-01-01T10:00:00Z",
+    text: "# heading\n> quote\n**bold** [fake](https://example.org/) @bob_",
+  });
+  assert.match(post.content, /\[@alice_\]\(https:\/\/x\.com\/alice_\) · \[[^\]]+\]\(https:\/\/x\.com\/alice_\/status\/123\)/);
+  assert.ok(post.content.includes("\u200b# heading"));
+  assert.ok(post.content.includes("\\> quote"));
+  assert.ok(post.content.includes("\\*\\*bold\\*\\* \\[fake\\]"));
+  assert.match(post.content, /\[@bob_\]\(https:\/\/x\.com\/bob_\)/);
+});
+
+test("warning-marked media is spoilered and a quote uses just one side thumbnail", () => {
+  const photo = "https://pbs.twimg.com/media/photo.jpg";
+  const quote = "https://pbs.twimg.com/media/quote.jpg";
+  const tweet = {
+    id_str: "123", user: {screen_name: "alice"}, text: "Post",
+    mediaDetails: [{media_url_https: photo, ext_sensitive_media_warning: {other: true}}],
+    quoting: {
+      id_str: "456", user: {screen_name: "bob"}, text: "A quote", possibly_sensitive: true,
+      photos: [{url: quote}, {url: "https://pbs.twimg.com/media/extra.jpg"}],
+    },
+  };
+  const {component} = JSON.parse(postComponentEmbed(tweet, "123", "https://x.com/alice/status/123"));
+  const galleries = component.components.filter(({type}) => type === 12);
+  assert.deepEqual(galleries.map(({items}) => items), [[{media: {url: photo}, spoiler: true}]]);
+  const thumbnail = component.components.find(({accessory}) => accessory?.media.url === quote).accessory;
+  assert.equal(thumbnail.spoiler, true);
+});
+
+test("visibility limitation and author deletion render distinct bracketed notices", () => {
+  const tweet = normalizeTweet({
+    __typename: "TweetWithVisibilityResults",
+    tweet: {rest_id: "123", legacy: {full_text: "Post text"}},
+    softInterventionPivot: {
+      softInterventionDisplayType: "Fosnr",
+      text: {text: "This Post may violate X’s rules against Abuse."},
+    },
+  });
+  const url = "https://x.com/i/web/status/123";
+  const {component} = JSON.parse(postComponentEmbed(tweet, "123", url));
+  assert.match(component.components[0].content, /\*\*<:info:1581429708971835403> Visibility Limited\*\*/);
+  assert.ok(component.components[0].content.includes(
+    "-# \\[This Post may violate X’s rules against Abuse. [Learn more](https://help.x.com/rules-and-policies/enforcement-options)\\]",
+  ));
+  const deleted = normalizeTweet({__typename: "TweetUnavailable", reason: "Deleted"}, "123");
+  const notice = JSON.parse(postComponentEmbed(deleted, "123", url)).component.components[0].content;
+  assert.equal(notice,
+    "-# \\[This post was deleted by the post author. [Learn more](https://help.x.com/rules-and-policies/notices-on-x)\\]");
 });
 
 test("a timeline skips a cut tweet with no usable excerpt and keeps photo-only posts", () => {

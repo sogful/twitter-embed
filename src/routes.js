@@ -148,21 +148,32 @@ function parseXUrl(url) {
   return basic ?? {type: "page"};
 }
 
-export function resolveTarget(url) {
+function requestDestination(url) {
   const source = url.pathname === "/" && url.searchParams.get("url");
-  if (source) {
-    try {
-      return parseXUrl(new URL(source));
-    } catch {
-      return null;
-    }
-  }
-  return parseXUrl(url);
+  const destination = new URL(source || url.href);
+  const path = destination.pathname.replace(/(\/[^/]+)\/(?:nitter|guest|anon|anonymous)\/?$/i, "$1");
+  const guest = path !== destination.pathname || destination.searchParams.has("nitter") || url.searchParams.has("nitter");
+  destination.pathname = path;
+  if (guest) destination.searchParams.delete("nitter");
+  return {destination, guest};
 }
 
-export function xEquivalentUrl(url) {
-  const source = url.pathname === "/" && url.searchParams.get("url");
-  const destination = source ? new URL(source) : new URL(url.href);
+export function resolveTarget(url) {
+  try {
+    const {destination, guest} = requestDestination(url);
+    const target = parseXUrl(destination);
+    return target && guest ? {...target, guest} : target;
+  } catch {
+    return null;
+  }
+}
+
+export function guestLink(url) {
+  return url.replace(/^https?:\/\/(?:www\.|mobile\.)?(?:x\.com(?:\.coolsite\.cv)?|twitter\.com)(?=[/?#)\]>]|$)/i, "https://ruf.st");
+}
+
+export function xEquivalentUrl(url, useGuest = false) {
+  const {destination, guest} = requestDestination(url);
   destination.protocol = "https:";
   destination.hostname = "x.com";
   destination.port = "";
@@ -176,6 +187,6 @@ export function xEquivalentUrl(url) {
     if (target.replies === "relevance") destination.searchParams.delete("sort_replies");
     else destination.searchParams.set("sort_replies", target.replies);
   }
-  return destination.href;
+  return useGuest && guest ? guestLink(destination.href) : destination.href;
 }
 
