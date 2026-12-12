@@ -104,7 +104,7 @@ test("profile descriptions omit absent details and keep available profile data",
   assert.match(description, /<:verified:/);
   assert.match(description, /A public profile/);
   assert.match(description, /\*\*1,200\*\* Followers/);
-  assert.match(description, /Joined \[September 2022\]\(https:\/\/x\.com\/example\/about\)/);
+  assert.match(description, /\[Joined September 2022\]\(https:\/\/x\.com\/example\/about\)/);
   assert.doesNotMatch(description, /Location|undefined|null/);
 });
 

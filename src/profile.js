@@ -3,6 +3,7 @@ import {
   formatDate,
   formatPostText,
   formatTextWithEntities,
+  linkedText,
   userBadges,
 } from "./format.js";
 
@@ -27,8 +28,16 @@ function profileStats(user, component) {
   const formattedFollowing = formatProfileCount(following);
   const formattedFollowers = formatProfileCount(followers);
   const formattedPosts = formatProfileCount(posts);
-  if (formattedFollowing !== null) values.push(`**${formattedFollowing}** Following`);
-  if (formattedFollowers !== null) values.push(`**${formattedFollowers}** Followers`);
+  const username = user?.screen_name ?? user?.username;
+  const profile = component && /^[A-Za-z0-9_]{1,15}$/.test(username ?? "") ? "https://x.com/" + username : null;
+  if (formattedFollowing !== null) {
+    values.push(profile ? linkedText(formattedFollowing + " Following", profile + "/following")
+      : `**${formattedFollowing}** Following`);
+  }
+  if (formattedFollowers !== null) {
+    values.push(profile ? linkedText(formattedFollowers + " Followers", profile + "/followers")
+      : `**${formattedFollowers}** Followers`);
+  }
   if (!component && formattedPosts !== null) values.push(`**${formattedPosts}** Posts`);
   return values;
 }
@@ -67,11 +76,12 @@ function highlightedLabel(user) {
 function joinDate(value, username) {
   const date = formatDate(value, { month: "long", year: "numeric" });
   if (!date) return null;
-  const label =
+  const label = "Joined " + date;
+  const url =
     username && /^[A-Za-z0-9_]{1,15}$/.test(username)
-      ? `[${date}](https://x.com/${username}/about)`
-      : date;
-  return `${EMOJI.joinDate} Joined ${label}`;
+      ? "https://x.com/" + username + "/about"
+      : null;
+  return `${EMOJI.joinDate} ${linkedText(label, url)}`;
 }
 
 function tweetText(tweet) {
