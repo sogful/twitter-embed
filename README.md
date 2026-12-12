@@ -40,7 +40,7 @@ it's relatively easy, add an object with auth_token and ct0 for each twitter ses
 <sup>set the value as the worker secret X_SESSIONS for prod</sup>
 <br>
 
-for <2022 username history on /about, in ``.env`` set MEMORY_LOL_TOKEN to your [memory.lol](https://memory.lol/) google_token cookie <br>
+for username history on /about, in ``.env`` set MEMORY_LOL_TOKEN to your [memory.lol](https://memory.lol/) google_token cookie <br>
 <sup>and the same as a worker secret in prod</sup>
 <br>
 to deploy:
