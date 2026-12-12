@@ -13,6 +13,8 @@ a cloudflare worker that provides overly formatted (component v2) embeds for dis
   for replies: /replies, ?sort_replies=recency, likes, relevancy. <br>
   for other lists: /retweets, /reposts, /likes
   </sup>
+- articles<br>
+  <sup>/i/article/``id`` or a tweet linking to an article</sup>
 - accounts<br>
   <sup>
   /``user``, /@``user``, /i/user/``id`` <br>

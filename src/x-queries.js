@@ -1,6 +1,9 @@
 // Query ids and feature flags from emusks 2.3.25 (https://emusks.tiago.zip).
 // The package itself is not imported: it depends on cycletls, which cannot run in Workers.
 export const X_QUERIES = {
+  "ArticleByEntityIdQuery": {
+    "id": "Iy-TSU1r5fJgj7cu_0j_EQ"
+  },
   "UserByScreenName": {
     "id": "AMIBMjtxEEATh4z8V9GtRg",
     "features": {

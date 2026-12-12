@@ -126,7 +126,7 @@ async function fetchAuthenticatedTweet(id, env) {
     withVoice: true,
     withBirdwatchNotes: true,
   });
-  return normalizeTweet(data?.tweetResult?.result);
+  return normalizeTweet(data?.tweetResult?.result, id);
 }
 
 async function fetchSyndicationTweet(id) {
@@ -792,9 +792,12 @@ function postOriginalUrl(tweet, id) {
 async function postPage(target, currentUrl, env) {
   const {id} = target;
   const tweet = await fetchTweet(id, env);
-  if (!tweet || tweet.__typename === "TweetTombstone" || tweet.user?.protected ||
-    !(tweet.id_str || tweet.id || tweet.text || tweet.full_text)) {
+  if (!tweet || !(tweet.id_str || tweet.id || tweet.text || tweet.full_text)) {
     return previewResponse(missingPreview(), currentUrl, "https://x.com/i/web/status/" + id);
+  }
+
+  if (tweet.__typename === "TweetTombstone" || tweet.user?.protected) {
+    return unavailablePostResponse(tweet.notice ? tweet : normalizeTweet(tweet, id), target, currentUrl);
   }
 
   const conversationPromise = fetchConversation(target, tweet, env);
@@ -813,10 +816,11 @@ async function postPage(target, currentUrl, env) {
     ...tweet.user,
     ...Object.fromEntries(Object.entries(authorProfile?.user ?? {}).filter(([, value]) => value != null)),
   };
-  if (user.protected) return previewResponse(missingPreview(), currentUrl, postOriginalUrl(tweet, id));
+  if (user.protected) return unavailablePostResponse(normalizeTweet({...tweet, user}, id), target, currentUrl);
   const enrichedTweet = {
     ...conversation.focal,
     ...Object.fromEntries(Object.entries(tweet).filter(([, value]) => value != null)),
+    restricted_actions: [...new Set([...(conversation.focal?.restricted_actions ?? []), ...(tweet.restricted_actions ?? [])])],
     id_str: id,
     user,
   };
@@ -844,6 +848,13 @@ async function postPage(target, currentUrl, env) {
   );
 }
 
+function unavailablePostResponse(tweet, target, currentUrl) {
+  const originalUrl = postOriginalUrl(tweet, target.id);
+  const description = tweet?.notice?.text ?? "This post is unavailable.";
+  const componentEmbed = postComponentEmbed(tweet, target.id, originalUrl);
+  return htmlResponse(pageHtml({title: "Post on X", description, currentUrl, originalUrl, componentEmbed}));
+}
+
 function previewResponse(preview, currentUrl, originalUrl) {
   const {required, optional, ...metadata} = preview;
   const componentEmbed = createPayload(required, optional, null, originalUrl);
@@ -864,7 +875,8 @@ async function specializedPage(target, currentUrl, originalUrl, env) {
       return null;
     }
   };
-  const preview = await specializedPreview({...target, originalUrl}, {readQuery, pageMetadata});
+  const readTweet = (id) => fetchAuthenticatedTweet(id, env).catch(() => null);
+  const preview = await specializedPreview({...target, originalUrl}, {readQuery, readTweet, pageMetadata});
   if (preview) return previewResponse(preview, currentUrl, originalUrl);
   const metadata = await pageMetadata();
   const fallback = metadataPreview(metadata);

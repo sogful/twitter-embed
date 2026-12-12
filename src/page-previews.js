@@ -1,5 +1,6 @@
 import {
   actionRow,
+  articleComponents,
   compactPost,
   limitedText,
   linkButton,
@@ -9,9 +10,10 @@ import {
   separator,
   smallText,
   textDisplay,
+  titleAction,
 } from "./component-embeds.js";
-import {EMOJI, formatCount, formatTextWithEntities, userBadges} from "./format.js";
-import {normalizeAbout, normalizeUser, timelineTweets} from "./normalize.js";
+import {EMOJI, formatCount, formatTextWithEntities, linkedText, userBadges} from "./format.js";
+import {normalizeAbout, normalizeArticle, normalizeUser, timelineTweets} from "./normalize.js";
 import {profileImage} from "./profile.js";
 
 const usertabs = {
@@ -62,8 +64,8 @@ function preview(title, description, image, required, optional = []) {
   return {title, description, image, required, optional};
 }
 
-function pageheading(depth, title, description) {
-  return textDisplay(["#".repeat(depth) + " " + markdownLabel(title), description].filter(Boolean).join("\n"));
+function pageheading(depth, title, description, action = "") {
+  return textDisplay(["#".repeat(depth) + " " + markdownLabel(title) + action, description].filter(Boolean).join("\n"));
 }
 
 export function missingPreview() {
@@ -111,13 +113,12 @@ async function chatpreview(target, pageMetadata) {
     ? `${inviter} has invited you to join ${name}`
     : value(data?.description) || value(data?.welcomeMessage) || "Join the group chat on X.";
   const lines = [
-    "## <:joinchat:1580885898789265418> " + markdownLabel(name),
+    "## <:joinchat:1580885898789265418> " + markdownLabel(name) + titleAction("Join Chat", target.originalUrl),
     members !== null && `-# ${members} ${members === "1" ? "member" : "members"}`,
     "-# " + description,
   ].filter(Boolean);
   return preview(name, description, data?.image, [
     textDisplay(lines.join("\n")),
-    actionRow([linkButton("Join Chat", target.originalUrl)]),
   ]);
 }
 
@@ -192,8 +193,7 @@ function listusers(title, users, {join, admin, moderators = new Set(), showbio =
     return showbio && rawbio ? `${identity}\n${smallText(details)}` : identity;
   });
   return preview(title, entries.length ? entries.join("\n") : "No users to display.", null, [
-    textDisplay([`### ${title}`, ...entries].join("\n")),
-    join && actionRow([linkButton("Join Community", join)]),
+    textDisplay([`### ${title}${titleAction("Join Community", join)}`, ...entries].join("\n")),
   ]);
 }
 
@@ -207,9 +207,10 @@ function banner(data) {
     data.banner_url;
 }
 
-function countlabel(value, singular, plural = singular + "s") {
+function countlabel(value, singular, url) {
   const count = formatCount(value);
-  return count === null ? "" : `**${count}** ${count === "1" ? singular : plural}`;
+  const unit = count === "1" ? singular : singular + "s";
+  return count === null ? "" : url ? linkedText(`${count} ${unit}`, url) : `**${count}** ${unit}`;
 }
 
 function communityresult(data) {
@@ -275,11 +276,10 @@ async function communitypreview({id, tab}, readQuery) {
   if (!title) return null;
   const description = value(community.description ?? community.core?.description);
   const image = banner(community);
-  const members = countlabel(community.member_count, "Member");
+  const members = countlabel(community.member_count, "Member", `https://x.com/i/communities/${id}/members`);
   const required = [
     image && mediaGallery([image]),
-    pageheading(2, title, [description, members && "-# " + members].filter(Boolean).join("\n")),
-    actionRow([linkButton("Join", join)]),
+    pageheading(2, title, [description, members && "-# " + members].filter(Boolean).join("\n"), titleAction("Join", join)),
   ];
   if (tab === "about") {
     return preview(title, description, image, [...required, separator(), textDisplay(communityabout(community))]);
@@ -307,6 +307,7 @@ async function twitterlist({id, slug, username, tab}, readQuery) {
   const title = value(list.name);
   if (!title) return null;
   const listId = id ?? list.rest_id;
+  const url = listId ? `https://x.com/i/lists/${listId}` : `https://x.com/${username}/lists/${slug}`;
   if (tab === "members" || tab === "subscribers" || tab === "followers") {
     const members = tab === "members";
     const body = await readQuery(members ? "listMembersQuery" : "listSubscribersQuery", {listId, count: 10});
@@ -318,8 +319,8 @@ async function twitterlist({id, slug, username, tab}, readQuery) {
   const owner = normalizeUser(list.owner_results?.result ?? list.user_results?.result);
   const ownername = owner?.screen_name && `-# **${markdownLabel(owner.name ?? owner.screen_name)}** [@${owner.screen_name}](https://x.com/${owner.screen_name})`;
   const counts = [
-    countlabel(list.member_count ?? Number.parseInt(list.members_context, 10), "Member"),
-    countlabel(list.subscriber_count ?? Number.parseInt(list.followers_context, 10), "Follower"),
+    countlabel(list.member_count ?? Number.parseInt(list.members_context, 10), "Member", url + "/members"),
+    countlabel(list.subscriber_count ?? Number.parseInt(list.followers_context, 10), "Follower", url + "/subscribers"),
   ].filter(Boolean).join("    ");
   const required = [
     image && mediaGallery([image]),
@@ -342,8 +343,22 @@ async function userlist({tab, id, username}, readQuery) {
   return data ? listusers(title, userentries(data), {showbio: isprofile}) : null;
 }
 
-export async function specializedPreview(target, {readQuery, pageMetadata}) {
+async function articlepreview(target, readQuery, readTweet) {
+  const data = await readQuery("ArticleByEntityIdQuery", {articleEntityId: target.id});
+  const entity = data?.article_result_by_rest_id?.result;
+  const tweetId = entity?.metadata?.tweet_results?.rest_id;
+  let article = normalizeArticle(entity);
+  if (!article && /^\d{1,30}$/.test(tweetId ?? "")) {
+    article = (await readTweet(tweetId))?.article;
+  }
+  if (!article) return null;
+  return preview(article.title, article.preview, article.image, articleComponents(article, target.originalUrl));
+}
+
+export async function specializedPreview(target, {readQuery, readTweet, pageMetadata}) {
   switch (target.type) {
+    case "article":
+      return articlepreview(target, readQuery, readTweet);
     case "conferences":
     case "branded-likes":
       return flaggedpage(target.type);

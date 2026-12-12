@@ -9,6 +9,7 @@ import {
 } from "../src/component-embeds.js";
 import { handleRequest, parseSyndicationProfile, resolveTarget } from "../src/index.js";
 import { normalizeTweet } from "../src/normalize.js";
+import { specializedPreview } from "../src/page-previews.js";
 
 function target(value) {
   return resolveTarget(new URL(value));
@@ -171,7 +172,7 @@ test("component payloads stay within Discord limits and escape script-closing te
     }),
   ).component;
   assert.equal(intent.type, 17);
-  assert.ok(intent.components.some((child) => child.type === 1));
+  assert.match(intent.components[0].content, /\[Open on X\]\(https:\/\/x\.com\/intent\/tweet\)/);
 });
 
 test("profile syndication data parses the account matching the timeline header", () => {
@@ -344,7 +345,7 @@ test("profile text and spotlight addresses preserve at most two line breaks", ()
   assert.doesNotMatch(lines, /\n{3}|\r/);
 });
 
-test("link card previews include a compact thumbnail and a clean, usable link label", () => {
+test("link card previews put the gallery before the domain and linked title", () => {
   const tweet = {
     id_str: "123", user: {screen_name: "alice"},
     text: "Discord: https://t.co/link",
@@ -359,10 +360,46 @@ test("link card previews include a compact thumbnail and a clean, usable link la
     },
   };
   const {component} = JSON.parse(postComponentEmbed(tweet, "123", "https://x.com/alice/status/123"));
-  const thumbnail = component.components.find(item => item.accessory?.media?.url.includes("/card_img/"));
-  assert.equal(thumbnail.accessory.media.url, "https://pbs.twimg.com/card_img/123/art?format=jpg&name=small");
-  assert.match(thumbnail.components[0].content, /\[Discord - A_link\.example!\]\(https:\/\/discord\.com\/invite\/utdr\)/);
+  const gallery = component.components.findIndex(item => item.type === 12);
+  assert.equal(component.components[gallery].items[0].media.url, "https://pbs.twimg.com/card_img/123/art?format=jpg&name=small");
+  assert.equal(component.components[gallery + 1].content, "-# discord.com\n-# [Discord - A_link.example!](https://discord.com/invite/utdr)");
   assert.match(component.components[0].content, /Discord: https:\/\/discord\.com\/invite\/utdr/);
+});
+
+test("standalone article links use the referenced post to build the preview", async () => {
+  const url = "https://x.com/i/article/123";
+  const article = target(url);
+  assert.deepEqual(article, {type: "article", id: "123"});
+  const image = "https://pbs.twimg.com/media/article.jpg";
+  const result = await specializedPreview({...article, originalUrl: url}, {
+    readQuery: (query, params) => {
+      assert.equal(query, "ArticleByEntityIdQuery");
+      assert.deepEqual(params, {articleEntityId: "123"});
+      return {article_result_by_rest_id: {result: {metadata: {tweet_results: {rest_id: "456"}}}}};
+    },
+    readTweet: (id) => {
+      assert.equal(id, "456");
+      return {article: {id: "123", title: "An article", preview: "The opening paragraph", image}};
+    },
+  });
+  assert.equal(result.required[0].items[0].media.url, image);
+  assert.equal(result.required[1].content, "-# [An article](https://x.com/i/article/123)\n-# The opening paragraph");
+});
+
+test("long post text preserves blank lines and restricted metrics use dimmed icons", () => {
+  const tweet = {
+    id_str: "123", user: {screen_name: "alice"}, text: "A".repeat(281) + "\n\nSecond paragraph",
+    reply_count: 5, retweet_count: 4, favorite_count: 3, bookmark_count: 2, view_count: 100,
+    restricted_actions: ["reply", "like", "bookmark"],
+  };
+  const {component} = JSON.parse(postComponentEmbed(tweet, "123", "https://x.com/alice/status/123"));
+  const text = component.components.map(({content}) => content).filter(Boolean).join("\n");
+  assert.match(text, /-# A{281}\n\n-# Second paragraph/);
+  assert.match(text, /<:replies_disabled:\d+> 5/);
+  assert.match(text, /<:likes_disabled:\d+> 3/);
+  assert.match(text, /<:bookmark_disabled:\d+> 2/);
+  assert.doesNotMatch(text, /in_reply_to=|intent\/like/);
+  assert.match(text, /\[4\]\(https:\/\/x\.com\/intent\/retweet\?tweet_id=123\)/);
 });
 
 test("profile embeds group badges, automation, and available spotlight sections", () => {
@@ -432,9 +469,9 @@ test("profile embeds group badges, automation, and available spotlight sections"
   assert.doesNotMatch(header.split("\n")[0], /<:professional:/);
   assert.match(text, /A profile with https:\/\/example\.com\//);
   assert.match(text, /<:professional:1486106054994558976> Maid & Butler Service/);
-  assert.match(text, /Joined \[September 2022\]\(https:\/\/x\.com\/alice\/about\)/);
+  assert.match(text, /\[Joined September 2022\]\(https:\/\/x\.com\/alice\/about\)/);
   assert.doesNotMatch(text, /<:viewmore:|\[About\]/);
-  assert.match(text, /\*\*4,856\*\* Following\s+\*\*2,658\*\* Followers/);
+  assert.match(text, /\[4,856 Following\]\(https:\/\/x\.com\/alice\/following\)\s+\[2,658 Followers\]\(https:\/\/x\.com\/alice\/followers\)/);
   assert.match(text, /\*\*Location\*\*/);
   assert.match(text, /Hello Street Cats/);
   assert.ok(
@@ -555,7 +592,7 @@ test("profile requests fall back to FxTwitter when timeline syndication is rate-
     assert.match(text, /NASA/);
     assert.match(text, /<:government:/);
     assert.match(text, /Pale Blue Dot/);
-    assert.match(text, /\*\*92,000,000\*\* Followers/);
+    assert.match(text, /\[92,000,000 Followers\]\(https:\/\/x\.com\/NASA\/followers\)/);
     assert.match(body, /nasa\.gov/);
   } finally {
     globalThis.fetch = originalFetch;
@@ -604,9 +641,9 @@ test("profile requests use X page metadata when timeline syndication is rate-lim
     assert.match(text, /Automated by \[@ssoggycat\]/);
     assert.match(text, /Science & discovery/);
     assert.match(text, /Location & spotlight/);
-    assert.match(text, /Joined \[September 2022\]\(https:\/\/x\.com\/NASA\/about\)/);
-    assert.match(text, /\*\*4,856\*\* Following/);
-    assert.match(text, /\*\*2,658\*\* Followers/);
+    assert.match(text, /\[Joined September 2022\]\(https:\/\/x\.com\/NASA\/about\)/);
+    assert.match(text, /\[4,856 Following\]\(https:\/\/x\.com\/NASA\/following\)/);
+    assert.match(text, /\[2,658 Followers\]\(https:\/\/x\.com\/NASA\/followers\)/);
     assert.doesNotMatch(text, /\*\*17,714\*\* Posts/);
     assert.match(body, /\*\*17,714\*\* Posts/);
   } finally {

@@ -122,6 +122,7 @@ function parseXUrl(url) {
       return {type: "chat-invite", id: third.slice(1), token: fourth};
     }
     if (/^\d{1,30}$/.test(third) && !fifth) {
+      if (section === "article" && !tab) return {type: "article", id: third};
       if (section === "communities" && (!tab || ["about", "members", "moderators", "join"].includes(tab))) {
         return {type: "community", id: third, tab: tab === "join" ? undefined : tab};
       }

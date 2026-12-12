@@ -41,6 +41,10 @@ export const EMOJI = Object.freeze({
   grok: "<:grok:1580901235995967578>",
   joinchat: "<:joinchat:1580885898789265418>",
   user: "<:user:1580898074019233823>",
+  repliesDisabled: "<:replies_disabled:1581424364161597490>",
+  retweetsDisabled: "<:retweets_disabled:1581424803536179281>",
+  likesDisabled: "<:likes_disabled:1581424824662753402>",
+  bookmarkDisabled: "<:bookmark_disabled:1581424841108619344>",
 });
 
 const hasValue = (value) => value !== undefined && value !== null && value !== "";
@@ -163,13 +167,24 @@ export function formatPostText(tweet) {
   const quotedId = tweet?.quoting?.id_str ?? tweet?.quoting?.id;
   const quoteSuffix = /^\d+$/.test(quotedId) ? new RegExp("/status(?:es)?/" + quotedId + "(?:[/?#]|$)") : null;
   const urls = entityList(entities, "urls").filter((entity) => {
-    if (!quoteSuffix || !quoteSuffix.test(entityDestination(entity, resolved) ?? "")) return true;
+    const destination = entityDestination(entity, resolved) ?? "";
+    const articleLink = tweet?.article?.id && /^https:\/\/(?:x|twitter)\.com\/i\/article\//i.test(destination)
+      && destination.split(/[?#]/, 1)[0].endsWith("/" + tweet.article.id);
+    if (!articleLink && !quoteSuffix?.test(destination)) return true;
     media.push(entity);
     return false;
   });
+  const raw = String(tweet?.full_text ?? tweet?.text ?? "");
+  const replyStart = Array.from(raw).slice(0, tweet?.reply_text_start ?? 0).join("").length;
+  const repost = tweet?.manual_retweet ? raw.match(/^RT\s+@[a-z\d_]{1,15}(?=[:\s]|$):?\s*/i)?.[0].length ?? 0 : 0;
+  const start = Math.max(replyStart, repost);
+  const sliced = start ? raw.slice(start) : raw;
+  const offset = start ? Array.from(raw.slice(0, start)).length : 0;
   return formatTextWithEntities(
-    tweet?.full_text ?? tweet?.text,
-    {...entities, urls, media},
+    sliced,
+    {...entities, urls: offset ? urls.map((entity) => entity.indices
+      ? {...entity, indices: entity.indices.map((index) => index - offset)}
+      : {...entity, from_index: entity.from_index - offset, to_index: entity.to_index - offset}) : urls, media},
     resolved,
   );
 }
@@ -271,6 +286,7 @@ export function postImage(tweet) {
     tweet?.card?.binding_values?.thumbnail_image?.image_value?.url,
     tweet?.card?.binding_values?.thumbnail_image_original?.image_value?.url,
     tweet?.card_details?.image,
+    tweet?.article?.image,
     tweet?.quoting ? postImage({ ...tweet.quoting, quoting: null }) : null,
   ];
 

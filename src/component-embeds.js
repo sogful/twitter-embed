@@ -136,7 +136,7 @@ function postMediaUrls(tweet, includeCard = true) {
   if (bestVideo?.src ?? bestVideo?.url) urls.push(bestVideo.src ?? bestVideo.url);
   else if (tweet?.video?.poster) urls.push(tweet.video.poster);
 
-  const fallback = postImage({...tweet, quoting: null, ...(includeCard ? {} : {card: null, card_details: null})});
+  const fallback = postImage({...tweet, quoting: null, ...(includeCard ? {} : {card: null, card_details: null, article: null})});
   if (!urls.length && fallback) urls.push(fallback);
   return [...new Set(urls.map(safeMediaUrl).filter(Boolean))].slice(0, MAX_MEDIA_ITEMS);
 }
@@ -268,6 +268,7 @@ function profileHeader(user, target) {
   const badges = profileBadgeOrder.filter((badge) => availableBadges.includes(badge));
   const lines = [`### ${markdownLabel(name)}${badges.length ? ` ${badges.join(" ")}` : ""}`];
   if (username && /^[A-Za-z0-9_]{1,15}$/.test(username)) {
+    lines[0] += titleAction("Follow", "https://x.com/intent/follow?screen_name=" + username);
     const affiliation = profileAffiliation(user);
     lines.push(
       `-# [@${username}](${profileUrl})${affiliation ? ` (${affiliation})` : ""}`,
@@ -349,6 +350,50 @@ export function smallText(value) {
   return value ? limitNewlines(value).split("\n").map((line) => line.trim() ? `-# ${line}` : "").join("\n") : "";
 }
 
+export function titleAction(label, url) {
+  return url ? ` \\[${linkedText(label, url)}\\]` : "";
+}
+
+function affiliationText(user) {
+  const affiliation = profileAffiliation(user);
+  return affiliation ? ` (affiliated with ${affiliation.slice("Affiliated with ".length)})` : "";
+}
+
+function postNotice(tweet) {
+  const {text, url} = tweet?.notice ?? {};
+  if (text) return textDisplay(smallText(text + (url ? " " + linkedText("Learn more", url) : "")));
+  return tweet?.__typename === "TweetTombstone" ? textDisplay("-# This post is unavailable.") : null;
+}
+
+function repostText(tweet) {
+  if (tweet.retweeting && tweet.user?.name) return `${EMOJI.retweets} ${markdownLabel(tweet.user.name)} reposted`;
+  const handle = tweet.manual_retweet;
+  return handle ? `${EMOJI.retweets} ${linkedText("@" + handle, "https://x.com/" + handle)} reposted by ${markdownLabel(tweet.user?.name ?? tweetHandle(tweet) ?? "X user")}` : "";
+}
+
+function replyContext(tweet) {
+  const handles = (tweet.reply_to ?? []).map(({screen_name}) => screen_name)
+    .filter((handle) => /^[A-Za-z0-9_]{1,15}$/.test(handle));
+  const links = handles.slice(0, 2).map((handle) => linkedText("@" + handle, "https://x.com/" + handle));
+  if (handles.length > 2) links.push(`${handles.length - 2} other${handles.length === 3 ? "" : "s"}`);
+  const context = links.length > 2 ? links.slice(0, -1).join(", ") + " and " + links.at(-1) : links.join(" and ");
+  return context ? "Replying to " + context : "";
+}
+
+function postBody(tweet, maxLength, url) {
+  const body = limitedText(formatPostText(tweet), maxLength, url);
+  const raw = tweet?.full_text ?? tweet?.text ?? "";
+  const visible = Array.from(raw).slice(tweet?.reply_text_start ?? 0, tweet?.text_display_end).join("").normalize();
+  const emoji = /\p{Regional_Indicator}{2}|[#*\d]\ufe0f?\u20e3|\p{Extended_Pictographic}\ufe0f?\p{Emoji_Modifier}?(?:\u200d\p{Extended_Pictographic}\ufe0f?\p{Emoji_Modifier}?)*/gu;
+  const weighted = Array.from(visible.replace(/https?:\/\/[^\s<>]+/gi, " ".repeat(23)).replace(emoji, "  "))
+    .reduce((length, character) => length + (/[\u0000-\u10ff\u2000-\u200d\u2010-\u201f\u2032-\u2037]/u.test(character) ? 1 : 2), 0);
+  return weighted > 280 ? smallText(body) : body;
+}
+
+function articleUrl(article, fallbackUrl) {
+  return /^\d{1,30}$/.test(String(article?.id)) ? "https://x.com/i/article/" + article.id : fallbackUrl;
+}
+
 export function limitedText(value, length, originalUrl) {
   const characters = Array.from(String(value ?? ""));
   if (characters.length <= length) return characters.join("");
@@ -366,18 +411,25 @@ function postViews(tweet) {
   return tweet?.view_count ?? tweet?.views?.count ?? tweet?.stats?.views;
 }
 
-function postMetrics(tweet, includeViews, compact = false) {
+function postMetrics(tweet, includeViews, style) {
+  const id = tweet?.id_str ?? tweet?.id;
+  const intent = /^\d{1,30}$/.test(String(id)) ? "https://x.com/intent/" : "";
   const values = [
-    [EMOJI.replies, tweet?.reply_count ?? tweet?.stats?.replies],
-    [EMOJI.retweets, tweet?.retweet_count ?? tweet?.stats?.retweets],
-    [EMOJI.likes, tweet?.favorite_count ?? tweet?.stats?.likes],
-    [EMOJI.bookmark, tweet?.bookmark_count ?? tweet?.stats?.bookmarks],
+    ["reply", EMOJI.replies, EMOJI.repliesDisabled, tweet?.reply_count ?? tweet?.stats?.replies, "tweet?in_reply_to="],
+    ["retweet", EMOJI.retweets, EMOJI.retweetsDisabled, tweet?.retweet_count ?? tweet?.stats?.retweets, "retweet?tweet_id="],
+    ["like", EMOJI.likes, EMOJI.likesDisabled, tweet?.favorite_count ?? tweet?.stats?.likes, "like?tweet_id="],
+    ["bookmark", EMOJI.bookmark, EMOJI.bookmarkDisabled, tweet?.bookmark_count ?? tweet?.stats?.bookmarks],
   ];
-  if (includeViews) values.splice(3, 0, [EMOJI.views, postViews(tweet)]);
-  const displayed = compact ? values.filter(([emoji]) => emoji === EMOJI.views || emoji === EMOJI.bookmark) : values;
-  return displayed.map(([emoji, value]) => [emoji, formatCount(value)])
-    .filter(([emoji, count]) => emoji && count !== null)
-    .map(([emoji, count]) => `${emoji} ${count}`)
+  if (includeViews) values.splice(3, 0, ["views", EMOJI.views, null, postViews(tweet)]);
+  return values.map(([action, emoji, disabled, value, path]) => {
+    const locked = tweet?.restricted_actions?.includes(action);
+    if (style === "restricted" && !locked) return "";
+    if (style === "views-and-bookmarks" && action !== "views" && action !== "bookmark") return "";
+    const count = formatCount(value);
+    if (locked) return `${disabled ?? emoji}${count === null ? "" : " " + count}`;
+    if (count === null) return "";
+    return `${emoji} ${intent && path ? linkedText(count, intent + path + id) : count}`;
+  }).filter(Boolean)
     .join("    ");
 }
 
@@ -402,27 +454,28 @@ function accountLabels(user) {
 }
 
 export function compactPost(tweet, {
-  heading, metrics = true, mediaLinks = false, maxLength = 180, thumbnail = true, subtext = true, requireBody = false,
+  heading, metrics = true, mediaLinks = false, maxLength = 180, thumbnail = true, subtext = true, requireBody = false, quoted = false,
 } = {}) {
   const shown = tweet?.retweeting ?? tweet;
+  if (shown?.__typename === "TweetTombstone") return postNotice(shown);
   const handle = tweetHandle(shown);
   const date = postTimestamp(shown, postUrl(shown));
-  const caption = [`${postAuthor(shown)}${handle ? ` @${markdownLabel(handle)}` : ""}`, date].filter(Boolean).join(" · ");
-  const text = formatPostText(shown);
+  const identity = `${quoted ? EMOJI.retweets + " " : ""}${postAuthor(shown)}${handle ? ` @${handle}` : ""}${affiliationText(shown.user)}`;
+  const caption = [identity, date].filter(Boolean).join(" · ");
+  const text = formatPostText(shown) || (shown.article?.title
+    ? linkedText(shown.article.title, articleUrl(shown.article, postUrl(shown))) : "");
   const body = limitedText(text, maxLength, postUrl(shown));
   if (requireBody && text && body !== text) {
     const visible = body.replace(/… \[Show more\]\([^)]+\)$/, "").replace(/\[([^\]]+)\]\([^)]+\)/g, "$1");
     const words = visible.match(/[\p{L}\p{N}]+/gu)?.length ?? 0;
     if (words < 3 && Array.from(visible.trim()).length < 18) return null;
   }
-  const repost = tweet?.retweeting && tweet?.user?.name
-    ? `${EMOJI.retweets} ${markdownLabel(tweet.user.name)} reposted`
-    : "";
   const content = [
-    smallText(heading), smallText(repost), smallText(caption), ...accountLabels(shown?.user),
+    smallText(heading), smallText(repostText(tweet)), smallText(caption), ...accountLabels(shown?.user),
+    smallText(replyContext(shown)), postNotice(shown)?.content,
     subtext ? smallText(body) : body,
     mediaLinks ? compactMedia(shown) : "",
-    metrics ? smallText(postMetrics(shown, true, metrics === "views-and-bookmarks")) : "",
+    metrics ? smallText(postMetrics(shown, true, metrics)) : "",
   ].filter(Boolean).join("\n");
   return section(content, thumbnail ? safeMediaUrl(postImage(shown)) : null);
 }
@@ -446,27 +499,43 @@ function postMediaTags(tweet) {
 
 function linkCard(tweet) {
   const card = tweet?.card_details;
-  if (!card?.title) return null;
+  if (!card?.title) return [];
   const url = safeLink(tweet.resolved_links?.[card.destination] ?? card.destination);
   const title = url ? linkedText(card.title, url) : markdownLabel(card.title);
   const image = safeMediaUrl(card.image);
-  const thumbnail = image ? new URL(image) : null;
-  if (thumbnail?.hostname === "pbs.twimg.com" && thumbnail.pathname.startsWith("/card_img/")) {
-    thumbnail.searchParams.set("name", "small");
+  const artwork = image ? new URL(image) : null;
+  if (artwork?.hostname === "pbs.twimg.com" && artwork.pathname.startsWith("/card_img/")) {
+    artwork.searchParams.set("name", "small");
   }
-  return section(smallText(title), thumbnail?.href);
+  const domain = url ? new URL(url).hostname.replace(/^www\./, "") : "";
+  return [
+    artwork && mediaGallery([artwork.href]),
+    textDisplay(smallText([domain, title].filter(Boolean).join("\n"))),
+  ].filter(Boolean);
+}
+
+export function articleComponents(article, fallbackUrl) {
+  const url = articleUrl(article, fallbackUrl);
+  const title = url ? linkedText(article.title, url) : markdownLabel(article.title);
+  const description = limitedText(markdownLabel(article.preview), 220, url);
+  return [
+    mediaGallery([article.image]),
+    textDisplay(smallText([title, description].filter(Boolean).join("\n"))),
+  ].filter(Boolean);
 }
 
 function quotePreview(tweet, mediaLimit) {
   const quoted = tweet?.quoting;
   if (!quoted) return [];
-  if (quoted.__typename === "TweetTombstone") {
-    return [textDisplay("-# This quoted post is unavailable.")];
-  }
+  if (quoted.__typename === "TweetTombstone") return [postNotice(quoted)];
+  const card = quoted.article?.title
+    ? articleComponents(quoted.article, postUrl(quoted))
+    : linkCard(quoted);
   return [
-    compactPost(quoted, {metrics: false, thumbnail: false, maxLength: 280}),
-    mediaGallery(postMediaUrls(quoted).slice(0, mediaLimit)),
+    compactPost(quoted, {metrics: quoted.restricted_actions?.length ? "restricted" : false, thumbnail: false, maxLength: 280, quoted: true}),
+    mediaGallery(postMediaUrls(quoted, !card.length).slice(0, mediaLimit)),
     postMediaTags(quoted),
+    ...card,
   ].filter(Boolean);
 }
 
@@ -488,9 +557,11 @@ function postHeader(tweet, maxLength, originalUrl) {
   const poll = tweet.poll?.choices ?? [];
   return [
     postAuthor(tweet),
-    handle ? `-# @${markdownLabel(handle)}` : "",
+    handle ? smallText(`@${handle}${affiliationText(tweet.user)}`) : "",
     ...accountLabels(tweet.user),
-    limitedText(formatPostText(tweet), maxLength, originalUrl),
+    smallText(replyContext(tweet)),
+    postNotice(tweet)?.content,
+    postBody(tweet, maxLength, originalUrl),
     translationText(tweet.translation, tweet.resolved_links, originalUrl),
     stock?.symbol
       ? smallText([
@@ -502,7 +573,6 @@ function postHeader(tweet, maxLength, originalUrl) {
       const count = formatCount(choice.count);
       return smallText(`• ${markdownLabel(choice.label)}${count && choice.count > 0 ? ` · ${count}` : ""}`);
     }),
-    tweet.article?.title ? smallText(`**${markdownLabel(tweet.article.title)}**`) : "",
     tweet.isEdited || (tweet.edit_control?.edit_tweet_ids?.length ?? 0) > 1 ? `-# ${EMOJI.edit} Edited` : "",
     tweet.labels?.ai_generated ? "-# Made with AI" : "",
     tweet.labels?.paid_partnership ? "-# Paid partnership" : "",
@@ -517,10 +587,9 @@ function postDetails(tweet, url) {
     .filter(Boolean).join(" · ");
   const quotes = tweet.quote_count ?? tweet.stats?.quotes;
   const retweets = tweet.retweet_count ?? tweet.stats?.retweets;
-  const nonQuoteRetweets = Number(retweets) > 0 ? Math.max(0, Number(retweets) - (Number(quotes) || 0)) : 0;
   const summary = [
-    Number(quotes) > 0 ? `**${formatCount(quotes)}** Quote Tweet${Number(quotes) === 1 ? "" : "s"}` : "",
-    nonQuoteRetweets > 0 ? `**${formatCount(nonQuoteRetweets)}** Retweet${nonQuoteRetweets === 1 ? "" : "s"}` : "",
+    Number(quotes) > 0 ? linkedText(`${formatCount(quotes)} Quote Tweet${Number(quotes) === 1 ? "" : "s"}`, url + "/quotes") : "",
+    Number(retweets) > 0 ? linkedText(`${formatCount(retweets)} Retweet${Number(retweets) === 1 ? "" : "s"}`, url + "/retweets") : "",
   ].filter(Boolean);
   const metrics = postMetrics(tweet, false);
   return [
@@ -535,20 +604,19 @@ function postDetails(tweet, url) {
 function fullPost(tweet, id, originalUrl, maxLength, mediaLimit) {
   const shown = tweet.retweeting ?? tweet;
   const url = postUrl(tweet, id) ?? safeLink(originalUrl);
-  const repost = tweet.retweeting && tweet.user?.name
-    ? textDisplay(smallText(`${EMOJI.retweets} ${markdownLabel(tweet.user.name)} reposted`))
-    : null;
-  const card = linkCard(shown);
-  const ownMedia = postMediaUrls(shown, !card).slice(0, mediaLimit);
+  const repost = repostText(tweet);
+  if (shown.__typename === "TweetTombstone") return [repost && textDisplay(smallText(repost)), postNotice(shown)].filter(Boolean);
+  const card = shown.article?.title ? articleComponents(shown.article, postUrl(shown) ?? url) : linkCard(shown);
+  const ownMedia = postMediaUrls(shown, !card.length).slice(0, mediaLimit);
   const quotedMediaLimit = Math.max(0, Math.min(mediaLimit, MAX_MEDIA_ITEMS - ownMedia.length));
   const details = tweet.retweeting ? {...shown, created_at: tweet.created_at ?? shown.created_at} : tweet;
   return [
-    repost,
+    repost && textDisplay(smallText(repost)),
     section(postHeader(shown, maxLength, postUrl(shown) ?? url), safeMediaUrl(profileImage(shown.user))),
     mediaGallery(ownMedia),
     postMediaTags(shown),
     ...quotePreview(shown, quotedMediaLimit),
-    card,
+    ...card,
     notePreview(shown, postUrl(shown) ?? url),
     ...postDetails(details, url),
   ].filter(Boolean);
@@ -556,6 +624,7 @@ function fullPost(tweet, id, originalUrl, maxLength, mediaLimit) {
 
 export function postComponentEmbed(tweet, id, originalUrl, color, conversation = {}) {
   if (!tweet) return createPayload([textDisplay("This post is unavailable on X.")], [], color);
+  if (tweet.__typename === "TweetTombstone") return createPayload([postNotice(tweet)], [], color, originalUrl);
   if (!tweet.user && !tweet.id_str && !tweet.id && !tweet.created_at) {
     return createPayload(
       [textDisplay(smallText(formatPostText(tweet) || "This post is unavailable on X."))],
@@ -572,18 +641,19 @@ export function postComponentEmbed(tweet, id, originalUrl, color, conversation =
     [260, 1, 32, false, "views-and-bookmarks"], [200, 0, 30, false, "views-and-bookmarks"],
   ]) {
     const main = fullPost(tweet, id, originalUrl, maxLength, mediaLimit);
-    const compact = (item) => compactPost(item, {maxLength: contextLimit, thumbnail, metrics});
+    const compact = (item) => compactPost(item, {maxLength: contextLimit, thumbnail, metrics, requireBody: true});
+    const following = replies.map(compact).filter(Boolean);
     const context = serializePayload([
       ...ancestors.map(compact), ...main,
-      ...(replies.length ? [separator(), ...replies.map(compact)] : []),
+      ...(following.length ? [separator(), ...following] : []),
     ], color);
     if (context) return context;
   }
 
   const main = fullPost(tweet, id, originalUrl, 320, 1);
-  const compact = (item) => compactPost(item, {maxLength: 36, thumbnail: false});
-  const previous = ancestors.map(compact);
-  const following = replies.map(compact);
+  const compact = (item) => compactPost(item, {maxLength: 70, thumbnail: false, requireBody: true});
+  const previous = ancestors.map(compact).filter(Boolean);
+  const following = replies.map(compact).filter(Boolean);
   while (previous.length || following.length) {
     if (previous.length) previous.shift();
     else following.pop();
@@ -610,8 +680,8 @@ export function intentComponentEmbed(target) {
   const label = labels[target.action] ?? "Continue on X";
   const description = target.text ? `\n${neutralizeMentions(target.text)}` : "";
   return createPayload(
-    [textDisplay(`## ${label}${description}`)],
-    [actionRow([linkButton("Open X", target.originalUrl)])],
+    [textDisplay(`## ${label}${titleAction("Open on X", target.originalUrl)}${description}`)],
+    [],
     null,
     target.originalUrl,
   );
