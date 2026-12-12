@@ -1,0 +1,408 @@
+export const EMOJI = Object.freeze({
+  verified: "<:verified:1486017088244941013>",
+  government: "<:government:1486017090103279857>",
+  business: "<:business:1486017091671949353>",
+  automated: "<:automated:1485998146046656562>",
+  edit: "<:edit:1486017085674098728>",
+  joinDate: "<:joindate:1486106056357843075>",
+  likes: "<:likes:1486030091124342885>",
+  likesColored: "<:likescolored:1486031769353326663>",
+  link: "<:link:1486005652844445746>",
+  location: "<:location:1485997714364825600>",
+  private: "<:privated:1486000566361391305>",
+  professional: "<:professional:1486106054994558976>",
+  replies: "<:replies:1486030087676629003>",
+  repliesColored: "<:repliescolored:1486031772344123403>",
+  retweets: "<:retweets:1486090316619714703>",
+  retweetsColored: "<:retweetscolored:1486031774365651034>",
+  translator: "<:translator:1486005573416648714>",
+  translatorModerator: "<:translatormoderator:1486005574687785150>",
+  viewMore: "<:viewmore:1486115728720400544>",
+  views: "<:views:1486030092802195738>",
+  viewsColored: "<:viewscolored:1486031770435453051>",
+  media: "<:media:1580342505629814865>",
+  pinned: "<:pinned:1580334518039085266>",
+  bookmark: "<:bookmark:1580600648775500017>",
+  share: "<:share:1580600651132567715>",
+  parody: "<:parody:1580615152963944500>",
+  globe: "<:globe:1580631276799656166>",
+  users: "<:users:1580631279899254794>",
+  globe2: "<:globe2:1580694328139841606>",
+  mention: "<:mention:1580694325472268410>",
+  twitter: "<:twitter:1580714581058125865>",
+  rule1: "<:rule1:1580633503010394283>",
+  rule2: "<:rule2:1580633500716114102>",
+  rule3: "<:rule3:1580633498463502379>",
+  admin1: "<:admin1:1580635985069473862>",
+  admin2: "<:admin2:1580635981999243295>",
+  mod1: "<:mod1:1580635978819702784>",
+  mod2: "<:mod2:1580635976982597702>",
+  readers: "<:readers:1580902376699596852>",
+  grok: "<:grok:1580901235995967578>",
+  joinchat: "<:joinchat:1580885898789265418>",
+  user: "<:user:1580898074019233823>",
+});
+
+const hasValue = (value) => value !== undefined && value !== null && value !== "";
+
+function firstValue(...values) {
+  return values.find(hasValue);
+}
+
+export function formatCount(value) {
+  if (!hasValue(value)) return null;
+  const count = Number(value);
+  if (!Number.isFinite(count)) return null;
+  if (count < 1000) return new Intl.NumberFormat("en", { maximumFractionDigits: 0 }).format(count);
+
+  const units = [
+    { value: 1e12, suffix: "T" },
+    { value: 1e9, suffix: "B" },
+    { value: 1e6, suffix: "M" },
+    { value: 1e3, suffix: "K" },
+  ];
+  const unit = units.find(({ value: threshold }) => Math.abs(count) >= threshold);
+  return `${(count / unit.value).toFixed(count >= unit.value * 10 ? 0 : 1).replace(/\.0$/, "")}${unit.suffix}`;
+}
+
+export function formatDate(value, options) {
+  if (!hasValue(value)) return null;
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return null;
+  return new Intl.DateTimeFormat("en", { ...options, timeZone: "UTC" }).format(date);
+}
+
+function linkedText(text, url) {
+  return url ? `[${text}](${url})` : text;
+}
+
+function safeEntityUrl(value) {
+  if (typeof value !== "string") return null;
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" || url.protocol === "http:" ? url.href : null;
+  } catch {
+    return null;
+  }
+}
+
+function entityList(entities, name) {
+  const value = entities?.[name];
+  if (Array.isArray(value)) return value;
+  return Array.isArray(value?.urls) ? value.urls : [];
+}
+
+export function entityDestination(entity, resolved = {}) {
+  const candidate = entity.url ?? entity.short_url;
+  const destination = entity.unwound_url ?? entity.expanded_url ?? entity.expandedUrl;
+  return resolved[destination] ?? resolved[candidate] ?? destination ?? candidate;
+}
+
+function formatPlainText(text, hidden, resolved) {
+  return text.replace(
+    /https?:\/\/[^\s<>\u3164]+|(?<![\p{L}\p{N}_])(?:@[a-z\d_]{1,15}\b|[#＃][\p{L}\p{M}\p{N}_]+|\$[a-z][a-z\d_]{0,14}\b)/giu,
+    (token) => {
+      if (/^https?:\/\//i.test(token)) {
+        const url = token.match(/^https?:\/\/t\.co\/[a-z\d]+/i)?.[0] ?? token;
+        if (hidden.has(url)) return token.slice(url.length);
+        return (safeEntityUrl(resolved[url]) ?? url) + token.slice(url.length);
+      }
+      if (token.startsWith("@")) return linkedText(token, "https://x.com/" + token.slice(1));
+      const query = encodeURIComponent(token.replace(/^＃/, "#"));
+      return linkedText(token, "https://x.com/search?q=" + query);
+    },
+  );
+}
+
+export function formatTextWithEntities(value, entities, resolved = {}) {
+  const text = String(value ?? "");
+  const characters = Array.from(text);
+  const hidden = new Set(entityList(entities, "media").map((item) => item.url));
+  const replacements = [];
+
+  for (const entity of entityList(entities, "urls")) {
+    const [first, last] = entity.indices ?? [entity.from_index, entity.to_index];
+    const candidate = entity.url ?? entity.short_url;
+    const url = safeEntityUrl(entityDestination(entity, resolved));
+    if (!url || hidden.has(candidate)) continue;
+    const match = candidate
+      ? text.indexOf(candidate, Number.isInteger(first) ? Math.max(0, first - 2) : 0)
+      : -1;
+    if (match < 0 && (candidate || !Number.isInteger(first) || !Number.isInteger(last))) continue;
+    const start = match >= 0 ? match : characters.slice(0, first).join("").length;
+    const end = match >= 0 ? match + candidate.length : characters.slice(0, last).join("").length;
+    const label = entity.display_url && !/^t\.co\//i.test(entity.display_url)
+      ? entity.display_url
+      : url.replace(/^https?:\/\//i, "");
+    replacements.push({
+      start, end,
+      value: linkedText(label.replace(/[\\[\]]/g, "\\$&"), url.replaceAll("(", "%28").replaceAll(")", "%29")),
+    });
+  }
+
+  let formatted = "";
+  let position = 0;
+  for (const replacement of replacements.sort((left, right) => left.start - right.start)) {
+    if (replacement.start < position || replacement.end <= replacement.start ||
+      replacement.end > text.length) continue;
+    formatted += formatPlainText(text.slice(position, replacement.start), hidden, resolved);
+    formatted += replacement.value;
+    position = replacement.end;
+  }
+  return (formatted + formatPlainText(text.slice(position), hidden, resolved)).trim();
+}
+
+export function formatPostText(tweet) {
+  const entities = tweet?.entities ?? {};
+  const resolved = tweet?.resolved_links;
+  const media = [
+    ...entityList(entities, "media"),
+    ...entityList(tweet?.extended_entities, "media"),
+    ...(tweet?.mediaDetails ?? []),
+  ];
+  const quotedId = tweet?.quoting?.id_str ?? tweet?.quoting?.id;
+  const quoteSuffix = /^\d+$/.test(quotedId) ? new RegExp("/status(?:es)?/" + quotedId + "(?:[/?#]|$)") : null;
+  const urls = entityList(entities, "urls").filter((entity) => {
+    if (!quoteSuffix || !quoteSuffix.test(entityDestination(entity, resolved) ?? "")) return true;
+    media.push(entity);
+    return false;
+  });
+  return formatTextWithEntities(
+    tweet?.full_text ?? tweet?.text,
+    {...entities, urls, media},
+    resolved,
+  );
+}
+
+function singleLine(value) {
+  return String(value ?? "").replace(/\s+/g, " ").trim();
+}
+
+function quoteLine(tweet) {
+  const quoted = tweet?.quoting;
+  if (!quoted) return null;
+  const username = quoted.user?.screen_name;
+  const text = singleLine(formatPostText(quoted) || "Quoted post");
+  const handle =
+    username && /^[A-Za-z0-9_]{1,15}$/.test(username)
+      ? linkedText(`@${username}`, `https://x.com/${username}`)
+      : "Quoted post";
+  return `> ${handle}: ${text}`;
+}
+
+function pollLines(poll) {
+  if (!poll?.choices?.length) return null;
+  const total = poll.choices.reduce((sum, choice) => sum + (Number(choice.count) || 0), 0);
+  return poll.choices
+    .slice(0, 4)
+    .map((choice) => {
+      const percent = total > 0 ? Math.round((Number(choice.count) / total) * 100) : 0;
+      return `- ${choice.label} · ${percent}%`;
+    })
+    .join("\n");
+}
+
+function cardLine(card) {
+  if (!card?.title && !card?.domain) return null;
+  const title = card.title ? singleLine(card.title) : card.domain;
+  const url = safeEntityUrl(card.destination);
+  const label = url ? linkedText(title, url) : title;
+  return [label, card.domain && card.domain !== title ? card.domain : null].filter(Boolean).join(" · ");
+}
+
+function noteLine(note) {
+  const text = singleLine(note?.text);
+  if (!text) return null;
+  const url = safeEntityUrl(note.url);
+  return url ? `Community note: ${linkedText(text, url)}` : `Community note: ${text}`;
+}
+
+export function userBadges(user) {
+  const badges = [];
+  const label = user?.highlighted_label ?? user?.highlightedLabel ?? {};
+  const labelType = String(label.user_label_type ?? label.userLabelType ?? "").toLowerCase();
+  const labelDescription = String(label.description ?? "").toLowerCase();
+
+  if (user?.verified === true || user?.is_blue_verified === true) badges.push(EMOJI.verified);
+  if (/government/.test(`${labelType} ${labelDescription}`)) badges.push(EMOJI.government);
+  if (/business/.test(`${labelType} ${labelDescription}`)) badges.push(EMOJI.business);
+  if (/automated|bot/.test(`${labelType} ${labelDescription}`)) badges.push(EMOJI.automated);
+  if (user?.protected === true) badges.push(EMOJI.private);
+  if (user?.professional) badges.push(EMOJI.professional);
+
+  const translator = user?.is_translator === true || user?.misc?.is_translator === true;
+  if (translator) {
+    const moderator = /moderator/i.test(user?.translator_type ?? labelDescription);
+    badges.push(moderator ? EMOJI.translatorModerator : EMOJI.translator);
+  }
+
+  return [...new Set(badges)];
+}
+
+function postMetric(value, emoji, url) {
+  if (!hasValue(value)) return null;
+  const count = formatCount(value);
+  if (count === null) return null;
+  return `${emoji} ${linkedText(count, url)}`;
+}
+
+function postMediaInfo(tweet) {
+  const details = tweet?.mediaDetails ?? tweet?.extended_entities?.media ?? [];
+  const photos = tweet?.photos ?? [];
+  const video = tweet?.video;
+  const mediaCount = Math.max(details.length, photos.length, video ? 1 : 0);
+  if (!mediaCount) return null;
+  const videoCount = details.filter((item) => item.type === "video" || item.type === "animated_gif").length;
+  const label = videoCount === mediaCount ? "Video" : mediaCount === 1 ? "Media" : `${mediaCount} media items`;
+  return `${EMOJI.media} ${label}`;
+}
+
+export function postImage(tweet) {
+  const candidates = [
+    tweet?.video?.poster,
+    tweet?.photos?.[0]?.url,
+    tweet?.mediaDetails?.[0]?.media_url_https,
+    tweet?.extended_entities?.media?.[0]?.media_url_https,
+    tweet?.entities?.media?.[0]?.media_url_https,
+    tweet?.card?.binding_values?.thumbnail_image?.image_value?.url,
+    tweet?.card?.binding_values?.thumbnail_image_original?.image_value?.url,
+    tweet?.card_details?.image,
+    tweet?.quoting ? postImage({ ...tweet.quoting, quoting: null }) : null,
+  ];
+
+  for (const candidate of candidates) {
+    if (typeof candidate !== "string") continue;
+    try {
+      const url = new URL(candidate);
+      if (url.protocol === "https:" && ["pbs.twimg.com", "video.twimg.com"].includes(url.hostname)) {
+        return url.href;
+      }
+    } catch {
+      continue;
+    }
+  }
+  return null;
+}
+
+export function postDescription(tweet) {
+  const user = tweet?.user;
+  const username = user?.screen_name ?? user?.username;
+  const postId = tweet?.id_str ?? tweet?.id;
+  const postUrl =
+    typeof postId === "string" && /^\d{1,30}$/.test(postId)
+      ? `https://x.com/${username && /^[A-Za-z0-9_]{1,15}$/.test(username) ? username : "i/web"}/status/${postId}`
+      : null;
+  const name = user?.name ?? (username ? `@${username}` : "X post");
+  const badges = userBadges(user);
+  const created = formatDate(tweet?.created_at, {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+  const createdLink = created && postUrl ? linkedText(created, postUrl) : created;
+  const text = formatPostText(tweet);
+  const lines = [[name, ...badges].filter(hasValue).join(" "), createdLink].filter(hasValue);
+
+  if (username && postUrl) lines.push(linkedText(`@${username}`, `https://x.com/${username}`));
+  if (tweet?.in_reply_to_screen_name && /^[A-Za-z0-9_]{1,15}$/.test(tweet.in_reply_to_screen_name)) {
+    lines.push(`Replying to ${linkedText(`@${tweet.in_reply_to_screen_name}`, `https://x.com/${tweet.in_reply_to_screen_name}`)}`);
+  }
+  if (tweet?.retweeting) lines.push("Reposted");
+  if (text) lines.push(text);
+  const quoted = quoteLine(tweet);
+  if (quoted) lines.push(quoted);
+  const poll = pollLines(tweet?.poll);
+  if (poll) lines.push(poll);
+  const card = cardLine(tweet?.card_details);
+  if (card) lines.push(card);
+  if (tweet?.article?.title) lines.push(`Article: ${singleLine(tweet.article.title)}`);
+  const note = noteLine(tweet?.community_note);
+  if (note) lines.push(note);
+  if (tweet?.labels?.ai_generated) lines.push("Made with AI");
+  if (tweet?.labels?.paid_partnership) lines.push("Paid partnership");
+  if (tweet?.source) lines.push(`-# via ${singleLine(tweet.source)}`);
+
+  const replies = firstValue(tweet?.reply_count, tweet?.stats?.replies);
+  const retweets = firstValue(tweet?.retweet_count, tweet?.stats?.retweets);
+  const likes = firstValue(tweet?.favorite_count, tweet?.stats?.likes);
+  const views = firstValue(tweet?.view_count, tweet?.views?.count, tweet?.stats?.views);
+  const quotes = Number(tweet?.quote_count) > 0 ? tweet.quote_count : null;
+  const bookmarks = firstValue(tweet?.bookmark_count, tweet?.stats?.bookmarks);
+  const metrics = [
+    postMetric(
+      replies,
+      Number(replies) > 0 ? EMOJI.repliesColored : EMOJI.replies,
+      postId ? `https://x.com/intent/tweet?in_reply_to=${postId}` : null,
+    ),
+    postMetric(
+      retweets,
+      Number(retweets) > 0 ? EMOJI.retweetsColored : EMOJI.retweets,
+      postId ? `https://x.com/intent/retweet?tweet_id=${postId}` : null,
+    ),
+    postMetric(
+      likes,
+      Number(likes) > 0 ? EMOJI.likesColored : EMOJI.likes,
+      postId ? `https://x.com/intent/like?tweet_id=${postId}` : null,
+    ),
+    postMetric(
+      views,
+      Number(views) > 0 ? EMOJI.viewsColored : EMOJI.views,
+      null,
+    ),
+    quotes != null ? `Quotes ${formatCount(quotes)}` : null,
+    bookmarks != null ? `Bookmarks ${formatCount(bookmarks)}` : null,
+  ].filter(Boolean);
+
+  if (metrics.length) lines.push(metrics.join("   "));
+  if (postMediaInfo(tweet)) lines.push(postMediaInfo(tweet));
+  if (tweet?.isEdited || (tweet?.edit_control?.edit_tweet_ids?.length ?? 0) > 1) {
+    lines.push(`${EMOJI.edit} Edited`);
+  }
+  if (postUrl) lines.push(`${EMOJI.viewMore} ${linkedText("View post", postUrl)}`);
+
+  return lines.join("\n");
+}
+
+export function escapeHtml(value) {
+  return String(value ?? "")
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
+}
+
+export function dominantColorFromImage(image) {
+  const width = image.width;
+  const height = image.height;
+  if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1) return null;
+
+  const buckets = new Map();
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const pixel = image.getPixelAt(x, y) >>> 0;
+      const r = (pixel >>> 24) & 255;
+      const g = (pixel >>> 16) & 255;
+      const b = (pixel >>> 8) & 255;
+      const alpha = pixel & 255;
+      if (alpha < 128) continue;
+
+      const key = `${r >> 4},${g >> 4},${b >> 4}`;
+      const bucket = buckets.get(key) ?? { count: 0, r: 0, g: 0, b: 0 };
+      bucket.count += 1;
+      bucket.r += r;
+      bucket.g += g;
+      bucket.b += b;
+      buckets.set(key, bucket);
+    }
+  }
+
+  const dominant = [...buckets.values()].sort((left, right) => right.count - left.count)[0];
+  if (!dominant) return null;
+  const hex = [dominant.r, dominant.g, dominant.b]
+    .map((channel) => Math.round(channel / dominant.count).toString(16).padStart(2, "0"))
+    .join("");
+  return `#${hex}`;
+}

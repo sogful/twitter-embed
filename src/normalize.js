@@ -1,0 +1,423 @@
+function get(object, path) {
+  return path.split(".").reduce((value, key) => value?.[key], object);
+}
+
+function textValue(value) {
+  return typeof value === "string" && value.trim() ? value.trim() : "";
+}
+
+function bindingValues(card) {
+  const values = {};
+  for (const binding of card?.legacy?.binding_values ?? card?.binding_values ?? []) {
+    const value = binding.value ?? {};
+    values[binding.key] =
+      value.string_value ??
+      value.image_value?.url ??
+      value.boolean_value ??
+      value.user_value?.id_str ??
+      null;
+  }
+  return values;
+}
+
+function parsePoll(card) {
+  const name = card?.legacy?.name || card?.name || "";
+  const match = name.match(/^poll(\d)choice/);
+  if (!match) return null;
+  const values = bindingValues(card);
+  const choices = [];
+  for (let index = 1; index <= Number(match[1]); index += 1) {
+    const label = values[`choice${index}_label`];
+    if (!label) continue;
+    choices.push({ label, count: Number(values[`choice${index}_count`] ?? 0) });
+  }
+  return choices.length
+    ? {
+        choices,
+        ends_at: values.end_datetime_utc || null,
+        counts_are_final: values.counts_are_final === true,
+      }
+    : null;
+}
+
+function parseCard(card) {
+  if (!card) return null;
+  const values = bindingValues(card);
+  const image =
+    values.thumbnail_image_original ??
+    values.photo_image_full_size_original ??
+    values.player_image_original ??
+    values.summary_photo_image_original ??
+    values.thumbnail_image ??
+    null;
+  const destination = values.website_dest_url ?? values.website_url ?? values.card_url ?? null;
+  const title = values.title ?? null;
+  if (!title && !image && !destination) return null;
+  return {
+    title,
+    description: values.description ?? null,
+    domain: values.vanity_url ?? values.domain ?? null,
+    image,
+    destination,
+  };
+}
+
+function labelFromVerification(user) {
+  const reason = textValue(
+    user?.verification_info?.reason?.description?.text || user?.verification_info?.reason?.text,
+  );
+  const type = textValue(user?.verification?.verified_type).toLowerCase();
+  const combined = `${type} ${reason}`.toLowerCase();
+  if (/government/.test(combined)) return "GovernmentLabel";
+  if (/business|organization/.test(combined)) return "BusinessLabel";
+  return "";
+}
+
+export function normalizeUser(user) {
+  if (!user || typeof user !== "object") return null;
+  if (user.result && !user.core && !user.legacy) return normalizeUser(user.result);
+  const legacy = user.legacy ?? {};
+  const core = user.core ?? {};
+  const highlighted =
+    user.affiliates_highlighted_label?.label ?? user.highlighted_label ?? legacy.highlighted_label;
+  const labelType = labelFromVerification(user);
+  const categories = (user.professional?.category ?? user.professional?.categories ?? [])
+    .map((category) => category?.name ?? category)
+    .filter((category) => typeof category === "string" && category);
+  const parody = user.parody_commentary_fan_label ?? legacy.parody_commentary_fan_label ?? user.parody;
+  const affiliateHandle =
+    highlighted?.user?.screen_name ??
+    highlighted?.user_results?.result?.core?.screen_name ??
+    highlighted?.screen_name;
+
+  return {
+    id_str: user.rest_id ?? legacy.id_str ?? user.id_str,
+    screen_name: core.screen_name ?? legacy.screen_name ?? user.screen_name,
+    name: core.name ?? legacy.name ?? user.name,
+    description: user.profile_bio?.description ?? legacy.description ?? user.description,
+    resolved_links: user.resolved_links ?? user.profile_bio?.resolved_links ?? legacy.resolved_links,
+    location:
+      (typeof user.location === "string" ? user.location : user.location?.location) ??
+      legacy.location,
+    url: user.website?.url ?? legacy.url ?? user.url,
+    profile_image_url_https:
+      user.avatar?.image_url ?? legacy.profile_image_url_https ?? user.profile_image_url_https,
+    profile_banner_url: user.banner?.image_url ?? legacy.profile_banner_url ?? user.profile_banner_url,
+    created_at: core.created_at ?? legacy.created_at ?? user.created_at,
+    protected: user.privacy?.protected ?? legacy.protected ?? user.protected,
+    verified: user.verification?.verified === true || legacy.verified === true,
+    is_blue_verified: user.is_blue_verified === true || legacy.ext_is_blue_verified === true,
+    followers_count: user.relationship_counts?.followers ?? legacy.followers_count,
+    friends_count: user.relationship_counts?.following ?? legacy.friends_count,
+    statuses_count: user.tweet_counts?.tweets ?? user.statuses_count ?? legacy.statuses_count,
+    entities: {...user.entities, ...legacy.entities, ...user.profile_bio?.entities},
+    ...(categories.length ? { professional: { categories } } : {}),
+    parody: parody === true || (typeof parody === "string" && Boolean(parody) && !/^none$/i.test(parody)),
+    locked_notice: user.account_lock?.message ?? user.account_warning?.text ?? null,
+    is_translator: Boolean(user.profile_translation?.translator_type &&
+      user.profile_translation.translator_type !== "None") || legacy.is_translator === true,
+    translator_type: user.profile_translation?.translator_type ?? legacy.translator_type,
+    ...(highlighted?.description || labelType
+      ? {
+          highlighted_label: {
+            ...(highlighted?.description ? { description: highlighted.description } : {}),
+            ...(highlighted?.url ? { url: highlighted.url?.url ?? highlighted.url } : {}),
+            ...(labelType ? { user_label_type: labelType } : {}),
+            ...(affiliateHandle ? { screen_name: affiliateHandle } : {}),
+          },
+        }
+      : {}),
+    ...(affiliateHandle ? { affiliation: { screen_name: affiliateHandle } } : {}),
+    pinned_tweet_ids: user.pinned_items?.tweet_ids_str ?? legacy.pinned_tweet_ids_str ?? [],
+  };
+}
+
+function mediaFromLegacy(legacy) {
+  return legacy?.extended_entities?.media ?? legacy?.entities?.media ?? [];
+}
+
+function videoFromMedia(media) {
+  const video = media.find((item) => item.type === "video" || item.type === "animated_gif");
+  if (!video) return null;
+  return {
+    poster: video.media_url_https,
+    variants: (video.video_info?.variants ?? []).map((variant) => ({
+      content_type: variant.content_type,
+      bitrate: variant.bitrate,
+      url: variant.url,
+    })),
+  };
+}
+
+function translated(data) {
+  const text = data?.text ?? data?.translation;
+  if (typeof text !== "string" || !text.trim() || data.translation_available === false) return null;
+  const code = data.destination_language ?? data.target_language;
+  let language = code;
+  if (typeof code === "string" && /^[a-z]{2,3}(?:-[a-z\d]{2,8})*$/i.test(code)) {
+    try {
+      language = new Intl.DisplayNames("en", {type: "language"}).of(code);
+    } catch {
+      language = code;
+    }
+  }
+  return {text, language, entities: data.entities};
+}
+
+export function normalizeTweet(tweet) {
+  if (!tweet || typeof tweet !== "object") return null;
+  if (tweet.__typename === "TweetWithVisibilityResults" && tweet.tweet) {
+    return normalizeTweet({
+      ...tweet.tweet,
+      birdwatch_pivot: tweet.birdwatch_pivot ?? tweet.tweet.birdwatch_pivot,
+    });
+  }
+  if (tweet.__typename === "TweetTombstone" || tweet.__typename === "TweetUnavailable") {
+    return {
+      __typename: "TweetTombstone",
+      tombstone: {
+        text: { text: tweet.tombstone?.text?.text || tweet.reason || "This post is unavailable." },
+      },
+    };
+  }
+
+  const legacy = tweet.legacy ?? tweet;
+  const note = tweet.note_tweet?.note_tweet_results?.result;
+  const details = tweet.details ?? {};
+  const counts = tweet.counts ?? {};
+  const text = note?.text || legacy.full_text || details.full_text || legacy.text || "";
+  const legacyMedia = mediaFromLegacy(legacy);
+  const relayMedia = Array.isArray(tweet.media_entities2) ? tweet.media_entities2 : [];
+  const chars = relayMedia.length ? Array.from(text) : [];
+  const media = relayMedia.length ? relayMedia.map((item) => {
+    const fallback = legacyMedia.find((entry) => entry.id_str === item.id_str);
+    const indices = item.indices ?? [];
+    const indexed = indices.length === 2 ? chars.slice(...indices).join("") : "";
+    const url = item.url ?? fallback?.url ?? indexed.match(/^https?:\/\/t\.co\/[a-z\d]+$/i)?.[0];
+    return {...fallback, ...item, url};
+  }) : legacyMedia;
+  const quoted = get(tweet, "quoted_status_result.result") ?? get(tweet, "quoted_tweet_results.result") ??
+    legacy.quoted_status_result?.result;
+  const retweeted = legacy.retweeted_status_result?.result ?? tweet.retweeted_status_result?.result ??
+    tweet.retweeted_tweet_results?.result;
+  const article = tweet.article?.article_results?.result;
+  const card = parseCard(tweet.card);
+  const notePivot = tweet.birdwatch_pivot;
+  const translation = tweet.grok_translated_post_with_availability?.data ??
+    tweet.grok_translated_post_with_availability?.grok_translated_post ??
+    tweet.grok_translated_post_with_availability?.translation ?? tweet.translation;
+  const noteTranslation = notePivot?.note?.grok_translated_community_note_with_availability?.data ??
+    notePivot?.translated_subtitle ?? notePivot?.translation;
+  const mediaTags = [
+    ...media.flatMap((item) => item.features?.all?.tags ?? item.media_tag?.tags ?? []),
+    ...Object.values(legacy.extended_entities?.media_tags ?? {}).flat(),
+    ...(tweet.media_tags ?? []),
+  ].map((tag) => normalizeUser(tag.user_results?.result ?? tag.user ?? tag))
+    .filter((user, index, users) => user?.screen_name &&
+      users.findIndex((other) => other?.screen_name === user.screen_name) === index);
+  const stock = tweet.cashtag_info?.stock ?? tweet.stock;
+  const user = normalizeUser(get(tweet, "core.user_results.result") ?? tweet.user_results?.result ?? tweet.user);
+  if (user?.protected) {
+    return {__typename: "TweetTombstone", tombstone: {text: {text: "This post is unavailable."}}};
+  }
+
+  return {
+    __typename: "Tweet",
+    id_str: tweet.rest_id ?? legacy.id_str,
+    id: tweet.rest_id ?? legacy.id_str,
+    text,
+    full_text: text,
+    resolved_links: note?.resolved_links ?? legacy.resolved_links ?? tweet.resolved_links,
+    created_at: legacy.created_at ?? details.created_at_ms,
+    reply_count: legacy.reply_count ?? counts.reply_count,
+    retweet_count: legacy.retweet_count ?? counts.retweet_count,
+    favorite_count: legacy.favorite_count ?? counts.favorite_count,
+    quote_count: legacy.quote_count ?? counts.quote_count,
+    bookmark_count: legacy.bookmark_count ?? counts.bookmark_count,
+    view_count: tweet.views?.count ?? legacy.view_count,
+    views: tweet.views?.count != null ? { count: tweet.views.count } : undefined,
+    possibly_sensitive: legacy.possibly_sensitive === true,
+    user,
+    entities: {
+      ...legacy.entities,
+      ...(tweet.url_entities?.length ? {urls: tweet.url_entities} : {}),
+      ...note?.entity_set,
+    },
+    extended_entities: { media },
+    mediaDetails: media,
+    photos: media
+      .filter((item) => item.type === "photo" && item.media_url_https)
+      .map((item) => ({ url: item.media_url_https })),
+    video: videoFromMedia(media),
+    edit_control: tweet.edit_control,
+    isEdited: (tweet.edit_control?.edit_tweet_ids?.length ?? 0) > 1,
+    in_reply_to_status_id_str: legacy.in_reply_to_status_id_str,
+    in_reply_to_screen_name:
+      legacy.in_reply_to_screen_name ?? get(tweet, "reply_to_user_results.result.core.screen_name"),
+    quoting: quoted ? normalizeTweet(quoted) : null,
+    retweeting: retweeted ? normalizeTweet(retweeted) : null,
+    translation: translated(translation),
+    location: legacy.place?.country ?? tweet.place?.country ?? tweet.post_country ?? user?.about?.basedIn,
+    media_tags: mediaTags,
+    stock,
+    poll: parsePoll(tweet.card),
+    ...(card?.image
+      ? { card: { binding_values: { thumbnail_image: { image_value: { url: card.image } } } } }
+      : {}),
+    card_details: card,
+    community_note: notePivot
+      ? {
+          title: notePivot.title || notePivot.shorttitle || null,
+          text: notePivot.subtitle?.text || null,
+          url: notePivot.destinationUrl || notePivot.destination_url || null,
+          entities: notePivot.subtitle?.entities,
+          translation: translated(noteTranslation),
+        }
+      : null,
+    article: article
+      ? { title: article.title ?? article.content_state?.title ?? null, preview: article.preview_text ?? null }
+      : null,
+    source: tweet.source ?? legacy.source ?? null,
+    labels: {
+      ai_generated: tweet.content_disclosure?.ai_generated_disclosure?.has_ai_generated_media === true,
+      paid_partnership: tweet.content_disclosure?.advertising_disclosure?.is_paid_promotion === true,
+    },
+  };
+}
+
+function timelineItems(data) {
+  const items = [];
+  const visit = (node) => {
+    if (!node || typeof node !== "object") return;
+    if (Array.isArray(node.instructions)) {
+      for (const instruction of node.instructions) {
+        const add = (item) => {
+          if (!item || item.promotedMetadata || item.promoted_metadata) return;
+          const pinned = (instruction.type ?? instruction.__typename) === "TimelinePinEntry" ||
+            (item.socialContext ?? item.social_context)?.contextType === "Pin";
+          items.push({item, pinned});
+        };
+        const entries = instruction.entries ?? (instruction.entry ? [instruction.entry] : []);
+        for (const entry of entries) {
+          const content = entry.content;
+          add(content?.itemContent ?? content?.content ?? entry.item?.itemContent);
+          for (const module of content?.items ?? []) {
+            add(module.item?.itemContent ?? module.item?.content ?? module.itemContent ?? module.content);
+          }
+        }
+        for (const module of instruction.moduleItems ?? instruction.module_items ?? []) {
+          add(module.item?.itemContent ?? module.item?.content ?? module.itemContent ?? module.content);
+        }
+      }
+      return;
+    }
+    for (const value of Object.values(node)) visit(value);
+  };
+  visit(data);
+  return items;
+}
+
+export function timelineTweets(data) {
+  const tweets = new Map();
+  for (const {item, pinned} of timelineItems(data)) {
+    const tweet = normalizeTweet(item.tweet_results?.result ?? item.tweetResult?.result);
+    if (!tweet?.id_str || tweet.user?.protected) continue;
+    const previous = tweets.get(tweet.id_str);
+    if (previous) previous.pinned ||= pinned;
+    else tweets.set(tweet.id_str, {...tweet, pinned});
+  }
+  return [...tweets.values()];
+}
+
+export function tweetConversation(data, id, showReplies) {
+  const tweets = timelineTweets(data);
+  const byId = new Map(tweets.map((tweet) => [tweet.id_str, tweet]));
+  const focal = byId.get(id);
+  const ancestors = [];
+  const seen = new Set([id]);
+  let parent = focal?.in_reply_to_status_id_str;
+  while (parent && byId.has(parent) && !seen.has(parent) && ancestors.length < 9) {
+    const tweet = byId.get(parent);
+    ancestors.unshift(tweet);
+    seen.add(parent);
+    parent = tweet.in_reply_to_status_id_str;
+  }
+  const replies = showReplies
+    ? tweets.filter((tweet) => tweet.in_reply_to_status_id_str === id && tweet.id_str !== id).slice(0, 5)
+    : [];
+  return {focal, ancestors, replies};
+}
+
+export function normalizeStock(data) {
+  const asset = data?.finance_asset_data?.asset;
+  const price = asset?.quote?.price;
+  const currency = price?.currency_code ?? asset?.stock?.currency;
+  const amount = price?.units == null ? NaN : Number(price.units) + Number(price.nanos ?? 0) / 1e9;
+  if (!asset?.ticker || !Number.isFinite(amount) || !/^[A-Z]{3}$/.test(currency)) return null;
+  const change = asset.quote.change_24h_percent;
+  return {
+    name: asset.name,
+    symbol: asset.ticker,
+    price: new Intl.NumberFormat("en", {style: "currency", currency}).format(amount),
+    change: typeof change === "number" && Number.isFinite(change)
+      ? (change > 0 ? "+" : "") + change.toFixed(2) + "%" : "",
+  };
+}
+
+function formatHour(slot) {
+  if (slot?.time?.hour == null) return "";
+  const hour = Number(slot.time.hour);
+  const minute = String(slot.time.minute ?? 0).padStart(2, "0");
+  return `${hour % 12 || 12}:${minute} ${hour >= 12 ? "PM" : "AM"}`;
+}
+
+export function normalizeSpotlights(data) {
+  const modules = (data?.user_result_by_screen_name?.result?.profilemodules?.v1 ?? [])
+    .map((item) => item.profile_module)
+    .filter(Boolean);
+  const about = modules.find((module) => module.__typename === "AboutModule");
+  const communitiesModule = modules.find((module) => module.__typename === "CommunitiesModule");
+  const hours = about?.data?.open_times ?? {};
+  const opens = formatHour(hours.opens);
+  const closes = formatHour(hours.closes);
+  const locationSpotlight = about
+    ? {
+        url: about.data?.website?.url ?? "",
+        address: about.data?.address?.formatted_address ?? "",
+        status: hours.is_open === true ? "Open" : hours.is_open === false ? "Closed" : "",
+        hours: [opens && `Opens ${opens}`, closes && `Closes ${closes}`].filter(Boolean).join(" · "),
+        imageUrl: about.data?.google_verification_data?.static_map_image_url ?? "",
+      }
+    : null;
+  const communities = (communitiesModule?.config?.community_results ?? [])
+    .map((item) => item?.result ?? item)
+    .map((community) => ({
+      name: community?.name ?? community?.core?.name ?? "",
+      description: community?.description ?? community?.core?.description ?? "",
+      members: community?.member_count,
+      bannerUrl:
+        community?.custom_banner_media?.media_info?.original_img_url ??
+        community?.default_banner_media?.media_info?.original_img_url ??
+        "",
+    }))
+    .filter((community) => community.name);
+  return { locationSpotlight, communities };
+}
+
+export function normalizeAbout(data) {
+  const user = data?.user_result_by_screen_name?.result;
+  const profile = user?.about_profile ?? {};
+  if (!user) return null;
+  const since = Number(user.verification_info?.reason?.verified_since_msec);
+  return {
+    basedIn: profile.account_based_in ?? null,
+    source: profile.source?.name ?? profile.source?.text ?? profile.source ?? null,
+    usernameChanges: Number(profile.username_changes?.count ?? 0) || 0,
+    usernameChangedAt: profile.username_changes?.last_changed_at_msec ??
+      profile.username_changes?.last_changed_at ?? profile.username_changes?.last_changed_at_ms ?? null,
+    verifiedSince: Number.isFinite(since) ? since : null,
+    affiliate: profile.affiliate_username ?? null,
+    identityVerified: user.verification_info?.is_identity_verified === true,
+  };
+}
+
