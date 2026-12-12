@@ -1,0 +1,141 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { parseEnv } from "node:util";
+import { postDescription } from "../src/format.js";
+import { handleRequest } from "../src/index.js";
+import { normalizeTweet, normalizeUser } from "../src/normalize.js";
+import { loadSessions } from "../src/sessions.js";
+import { resetSessionRotation } from "../src/x-graphql.js";
+
+test("session loader accepts quoted hyphenated and underscored token pairs", () => {
+  const sessions = loadSessions({
+    "2-XAUTHTOKEN": "\"auth-two\"",
+    "2-XCT0": "\"ct0-two\"",
+    X_AUTH_3: "auth-three",
+    X_CT0_3: "ct0-three",
+    X_AUTH_4: "auth-three",
+    X_CT0_4: "ct0-three",
+  });
+  assert.deepEqual(
+    sessions.map((session) => session.label),
+    ["2", "3"],
+  );
+});
+
+test("a multiline dotenv session array keeps every complete pair", () => {
+  const records = Array.from({length: 25}, (_, index) => ({
+    auth_token: "token-" + index,
+    ct0: "csrf-" + index,
+  }));
+  const env = parseEnv("X_SESSIONS='" + JSON.stringify([
+    ...records, records[0], {auth_token: "incomplete"},
+  ], null, 2) + "'\n");
+  const loaded = loadSessions(env).map(({authToken, ct0}) => ({auth_token: authToken, ct0}));
+  assert.deepEqual(loaded, records);
+});
+
+test("normalized tweets keep note text, views, quotes, and cards", () => {
+  const tweet = normalizeTweet({
+    rest_id: "55",
+    views: { count: "1200" },
+    note_tweet: { note_tweet_results: { result: { text: "A much longer post than the preview." } } },
+    legacy: {
+      full_text: "A much longer",
+      created_at: "Wed Dec 10 00:00:00 +0000 2025",
+      reply_count: 1,
+      retweet_count: 2,
+      favorite_count: 3,
+      quote_count: 4,
+      bookmark_count: 5,
+      in_reply_to_screen_name: "bob",
+    },
+    core: { user_results: { result: { core: { name: "Ada", screen_name: "ada" }, is_blue_verified: true } } },
+    quoted_status_result: {
+      result: {
+        rest_id: "56",
+        legacy: { full_text: "Original thought" },
+        core: { user_results: { result: { core: { screen_name: "bob" } } } },
+      },
+    },
+    card: {
+      legacy: {
+        name: "summary",
+        binding_values: [
+          { key: "title", value: { string_value: "Example" } },
+          { key: "domain", value: { string_value: "example.com" } },
+          { key: "card_url", value: { string_value: "https://example.com/story" } },
+        ],
+      },
+    },
+  });
+
+  assert.equal(tweet.text, "A much longer post than the preview.");
+  assert.equal(tweet.views.count, "1200");
+  assert.equal(tweet.quoting.user.screen_name, "bob");
+  assert.equal(tweet.card_details.title, "Example");
+  const description = postDescription(tweet);
+  assert.match(description, /A much longer post/);
+  assert.match(description, /Replying to \[@bob\]/);
+  assert.match(description, /Original thought/);
+  assert.match(description, /example\.com/);
+  assert.match(description, /Quotes 4/);
+  assert.match(description, /Bookmarks 5/);
+  assert.match(description, /<:viewscolored:/);
+});
+
+test("authenticated post requests use a configured session and fall back when it fails", async () => {
+  resetSessionRotation();
+  const originalFetch = globalThis.fetch;
+  const seen = [];
+  globalThis.fetch = async (input) => {
+    const url = new URL(input);
+    seen.push(url.hostname);
+    if (url.hostname === "api.x.com") {
+      return new Response(JSON.stringify({ errors: [{ code: 32, message: "Could not authenticate you" }] }), {
+        status: 401,
+      });
+    }
+    if (url.hostname === "cdn.syndication.twimg.com") {
+      return Response.json({
+        __typename: "Tweet",
+        id_str: "123",
+        text: "Syndication fallback",
+        user: { name: "Ada", screen_name: "ada" },
+      });
+    }
+    throw new Error(`unexpected fetch: ${url.href}`);
+  };
+
+  try {
+    const response = await handleRequest(
+      new Request("https://x.com.coolsite.cv/ada/status/123", {
+        headers: { "user-agent": "Discordbot/2.0" },
+      }),
+      { X_AUTH_4: "dead-token", X_CT0_4: "dead-ct0" },
+    );
+    const body = await response.text();
+    assert.equal(response.status, 200);
+    assert.match(body, /Syndication fallback/);
+    assert.ok(seen.includes("api.x.com"));
+    assert.ok(seen.includes("cdn.syndication.twimg.com"));
+  } finally {
+    globalThis.fetch = originalFetch;
+    resetSessionRotation();
+  }
+});
+
+test("government verification labels survive the user normalizer", () => {
+  const user = normalizeUser({
+    rest_id: "1",
+    core: { name: "NASA", screen_name: "NASA" },
+    is_blue_verified: true,
+    verification_info: {
+      reason: { description: { text: "This account is verified because it is a government account." } },
+    },
+    relationship_counts: { followers: 10, following: 2 },
+    tweet_counts: { tweets: 3 },
+  });
+  assert.equal(user.highlighted_label.user_label_type, "GovernmentLabel");
+  assert.equal(user.followers_count, 10);
+  assert.equal(user.statuses_count, 3);
+});

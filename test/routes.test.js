@@ -1,0 +1,670 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { Image } from "imagescript";
+import {
+  compactPost,
+  intentComponentEmbed,
+  postComponentEmbed,
+  profileComponentEmbed,
+} from "../src/component-embeds.js";
+import { handleRequest, parseSyndicationProfile, resolveTarget } from "../src/index.js";
+import { normalizeTweet } from "../src/normalize.js";
+
+function target(value) {
+  return resolveTarget(new URL(value));
+}
+
+function discordRequest(value) {
+  return new Request(value, {
+    headers: { "user-agent": "Discordbot/2.0 (+https://discordapp.com)" },
+  });
+}
+
+function getComponentEmbed(html) {
+  const match = html.match(
+    /<script id="discord:component-embed" type="application\/json">([\s\S]*?)<\/script>/,
+  );
+  assert.ok(match, "expected a server-rendered component embed");
+  assert.ok(new TextEncoder().encode(match[1]).byteLength <= 3_000);
+  return JSON.parse(match[1]).component;
+}
+
+function countComponents(component) {
+  return (
+    1 +
+    (component.components ?? []).reduce((count, child) => count + countComponents(child), 0) +
+    (component.accessory ? countComponents(component.accessory) : 0)
+  );
+}
+
+test("post routes include status, legacy statuses, and home post_id links", () => {
+  assert.deepEqual(target("https://x.com/alice/status/123"), { type: "post", id: "123" });
+  assert.deepEqual(target("https://twitter.com/alice/statuses/456/photo/1"), { type: "post", id: "456" });
+  assert.deepEqual(target("https://x.com.coolsite.cv/home?post_id=789"), { type: "post", id: "789" });
+  assert.deepEqual(target("https://x.com/i/web/status/123"), { type: "post", id: "123" });
+});
+
+test("documented post web intents resolve to their source post", () => {
+  assert.deepEqual(
+    target("https://x.com/intent/tweet?in_reply_to=123"),
+    { type: "post", id: "123" },
+  );
+  assert.deepEqual(
+    target("https://x.com/intent/retweet?tweet_id=456"),
+    { type: "post", id: "456" },
+  );
+  assert.deepEqual(
+    target("https://x.com/intent/like?tweet_id=789"),
+    { type: "post", id: "789" },
+  );
+  const share = target("https://twitter.com/share?text=hello&url=https%3A%2F%2Fexample.com");
+  assert.equal(share.action, "tweet");
+  assert.equal(share.text, "hello\nhttps://example.com");
+});
+
+test("reply aliases select the X ranking mode and leave plain posts unchanged", () => {
+  const base = "https://x.com/alice/status/123";
+  const modes = {
+    recency: "recency", recent: "recency", recents: "recency",
+    likes: "likes", liked: "likes", relevant: "relevance", relevancy: "relevance",
+  };
+  for (const [alias, mode] of Object.entries(modes)) {
+    assert.equal(target(base + "?sort_replies=" + alias).replies, mode);
+  }
+  for (const suffix of ["/replies", "?replies", "/comments", "?comments"]) {
+    assert.equal(target(base + suffix).replies, "relevance");
+  }
+  assert.equal(target(base).replies, undefined);
+  assert.equal(target(base + "?sort_replies=other").replies, undefined);
+  assert.equal(target(base + "#comments").replies, undefined);
+});
+
+test("specialized paths reach their own preview and other subpages use upstream metadata", () => {
+  const site = "https://x.com";
+  const types = {
+    "/i/conferences-test": "conferences",
+    "/i/branded_likes_preview": "branded-likes",
+    "/i/chat/group_join/g12345/example": "chat-invite",
+    "/i/xchat_group_join/g12345/example": "chat-invite",
+    "/i/communities/123": "community",
+    "/i/communities/123/about": "community",
+    "/i/communities/123/moderators": "community",
+    "/i/communities/123/members": "community",
+    "/i/lists/123": "list",
+    "/alice/lists/example": "list",
+    "/alice/about": "about-user",
+    "/alice/followers": "user-list",
+    "/alice/status/123/reposts": "user-list",
+    "/alice/media": "page",
+    "/tos": "page",
+  };
+  for (const [path, type] of Object.entries(types)) assert.equal(target(site + path).type, type);
+});
+
+test("profile links and user web intents resolve by handle or user id", () => {
+  assert.deepEqual(target("https://x.com/@alice"), { type: "profile", username: "alice" });
+  assert.deepEqual(
+    target("https://x.com/intent/follow?screen_name=alice"),
+    { type: "profile", username: "alice" },
+  );
+  assert.deepEqual(
+    target("https://x.com/intent/user?user_id=123"),
+    { type: "profile", userId: "123" },
+  );
+  assert.deepEqual(target("https://x.com/i/user/123"), { type: "profile", userId: "123" });
+});
+
+test("source URL overrides only accept known X hosts", () => {
+  assert.deepEqual(
+    target("https://x.com.coolsite.cv/?url=https%3A%2F%2Fx.com%2Fhome%3Fpost_id%3D123"),
+    { type: "post", id: "123" },
+  );
+  assert.equal(target("https://x.com.coolsite.cv/?url=https%3A%2F%2Fevil.example%2F123"), null);
+  assert.equal(target("https://x.com.coolsite.cv/home?post_id=javascript%3Aalert(1)"), null);
+});
+
+test("browser requests redirect to the equivalent X URL", async () => {
+  const direct = await handleRequest(
+    new Request("https://x.com.coolsite.cv/alice/status/123?ref=test"),
+  );
+  assert.equal(direct.status, 302);
+  assert.equal(
+    direct.headers.get("location"),
+    "https://x.com/alice/status/123?ref=test",
+  );
+  assert.equal(direct.headers.get("cache-control"), "no-store");
+
+  const wrapped = await handleRequest(
+    new Request(
+      `https://x.com.coolsite.cv/?url=${encodeURIComponent("https://twitter.com/intent/like?tweet_id=456")}`,
+    ),
+  );
+  assert.equal(wrapped.status, 302);
+  assert.equal(wrapped.headers.get("location"), "https://x.com/intent/like?tweet_id=456");
+});
+
+test("component payloads stay within Discord limits and escape script-closing text", () => {
+  const json = profileComponentEmbed(
+    {
+      user: {
+        name: "</script> Alice",
+        screen_name: "alice",
+        description: "Profile text ".repeat(1_000),
+      },
+      tweets: [],
+    },
+    { username: "alice" },
+    "#336699",
+  );
+  const component = JSON.parse(json).component;
+
+  assert.ok(new TextEncoder().encode(json).byteLength <= 3_000);
+  assert.ok(countComponents(component) <= 40);
+  assert.equal(component.accent_color, 0x336699);
+  assert.equal(json.includes("</script>"), false);
+  assert.match(JSON.stringify(component), /… \[Show more\]\(https:\/\/x\.com\/alice\)/);
+
+  const intent = JSON.parse(
+    intentComponentEmbed({
+      action: "tweet",
+      originalUrl: "https://x.com/intent/tweet",
+    }),
+  ).component;
+  assert.equal(intent.type, 17);
+  assert.ok(intent.components.some((child) => child.type === 1));
+});
+
+test("profile syndication data parses the account matching the timeline header", () => {
+  const html = `<script id="__NEXT_DATA__" type="application/json">${JSON.stringify({
+    props: {
+      pageProps: {
+        headerProps: { screenName: "alice" },
+        timeline: {
+          entries: [
+            {
+              type: "tweet",
+              content: {
+                tweet: {
+                  id_str: "456",
+                  text: "hello",
+                  user: { screen_name: "alice", name: "Alice" },
+                },
+              },
+            },
+            {
+              type: "tweet",
+              content: {
+                tweet: {
+                  id_str: "123",
+                  text: "quoted",
+                  user: { screen_name: "other", name: "Other" },
+                },
+              },
+            },
+          ],
+        },
+      },
+    },
+  })}</script>`;
+
+  const result = parseSyndicationProfile(html);
+  assert.equal(result.user.screen_name, "alice");
+  assert.equal(result.tweets.length, 2);
+  assert.equal(result.latestTweetId, "456");
+});
+
+test("profile post timestamps link to the original X post", () => {
+  const component = JSON.parse(
+    profileComponentEmbed(
+      {
+        user: { name: "Alice", screen_name: "alice" },
+        tweets: [
+          {
+            id_str: "456",
+            created_at: "2022-09-10T00:00:00.000Z",
+            text: "Pinned post",
+            pinned: true,
+            user: { name: "Alice", screen_name: "alice" },
+          },
+        ],
+      },
+      { username: "alice" },
+      null,
+    ),
+  ).component;
+  const text = component.components
+    .flatMap((child) => child.components ?? [child])
+    .filter((child) => child.type === 10)
+    .map((child) => child.content)
+    .join("\n");
+  const postLinks = [...text.matchAll(/\[([^\]]+)\]\(([^)]+)\)/g)]
+    .filter((match) => match[2] === "https://x.com/alice/status/456")
+    .map((match) => match[1]);
+
+  assert.ok(postLinks.some((label) => /\d{4}/.test(label)));
+  assert.equal(postLinks.length, 1);
+});
+
+test("relay posts without a date use their linked snowflake timestamp", () => {
+  const id = "2131178182279930231";
+  const card = compactPost({id_str: id, user: {screen_name: "example_"}, text: "a post"});
+  assert.match(card.content, /@example\\_/);
+  assert.match(card.content, /\[Dec 11, 2026 [^\]]+\]\(https:\/\/x\.com\/example_\/status\/2131178182279930231\)/);
+});
+
+test("relay timeline posts keep their body, precise date, counts, and photo", () => {
+  const id = "1921883035785383949";
+  const tweet = normalizeTweet({
+    rest_id: id,
+    details: {full_text: "community post https://t.co/media", created_at_ms: 1747047597000},
+    counts: {bookmark_count: 2},
+    legacy: {entities: {}},
+    media_entities2: [{
+      type: "photo",
+      indices: [15, 33],
+      media_url_https: "https://pbs.twimg.com/media/example.jpg",
+    }],
+  });
+  const card = compactPost(tweet);
+  assert.equal(card.accessory.media.url, "https://pbs.twimg.com/media/example.jpg");
+  assert.match(card.components[0].content, /community post/);
+  assert.match(card.components[0].content, /<:bookmark:[\d]+> 2/);
+  assert.doesNotMatch(card.components[0].content, /t\.co/);
+});
+
+test("community note previews render the upstream post and note translations", () => {
+  const tweet = normalizeTweet({
+    rest_id: "123",
+    legacy: {full_text: "本文"},
+    grok_translated_post_with_availability: {
+      data: {translation: "translated post", destination_language: "en"},
+    },
+    birdwatch_pivot: {
+      subtitle: {text: "注記"},
+      note: {
+        grok_translated_community_note_with_availability: {
+          data: {translation: "translated note", destination_language: "en"},
+        },
+      },
+    },
+  });
+  const json = postComponentEmbed(tweet, "123", "https://x.com/i/web/status/123");
+  assert.equal(json.match(/Translated to English/g)?.length, 2);
+  assert.match(json, /translated post/);
+  assert.match(json, /translated note/);
+});
+
+test("a shortened tweet links to itself and a shortened quote links to the quoted post", () => {
+  const text = "Long public text ".repeat(200);
+  const tweet = {
+    id_str: "123",
+    user: {screen_name: "alice"},
+    text,
+    quoting: {id_str: "456", user: {screen_name: "bob"}, text},
+  };
+  const payload = postComponentEmbed(tweet, "123", "https://x.com/alice/status/123");
+  assert.ok(Buffer.byteLength(payload) <= 3000);
+  assert.match(payload, /… \[Show more\]\(https:\/\/x\.com\/alice\/status\/123\)/);
+  assert.match(payload, /… \[Show more\]\(https:\/\/x\.com\/bob\/status\/456\)/);
+
+  const original = "This tweet already ends with…";
+  const compact = compactPost({id_str: "123", text: original});
+  assert.match(compact.content, /already ends with…/);
+  assert.doesNotMatch(compact.content, /Show more/);
+});
+
+test("profile embeds group badges, automation, and available spotlight sections", () => {
+  const component = JSON.parse(
+    profileComponentEmbed(
+      {
+        user: {
+          name: "Alice",
+          screen_name: "alice",
+          profile_image_url_https: "https://pbs.twimg.com/profile_images/123/avatar_normal.jpg",
+          verified: true,
+          is_translator: true,
+          description: "A profile with https://example.com",
+          entities: {
+            description: {
+              urls: [
+                {
+                  indices: [15, 34],
+                  expanded_url: "https://example.com/",
+                  display_url: "example.com",
+                },
+              ],
+            },
+          },
+          affiliation: { username: "PlaceholderC" },
+          highlighted_label: {
+            description: "Automated",
+            url: "https://x.com/ssoggycat",
+          },
+          professional: { categories: ["Maid & Butler Service"] },
+          created_at: "2022-09-10T00:00:00.000Z",
+          friends_count: 4856,
+          followers_count: 2658,
+          statuses_count: 17714,
+        },
+        locationSpotlight: {
+          url: "https://www.reissue.co.jp/",
+          address: "Tokyo, Japan",
+          status: "Closed",
+          hours: "Opens Thursday at 10:00 AM",
+          imageUrl: "https://message.style/cdn/location.png",
+        },
+        communities: [
+          {
+            name: "Hello Street Cats",
+            description: "Tweets about the feeders",
+            members: 15100,
+            bannerUrl: "https://pbs.twimg.com/community_banner_img/banner.jpg",
+          },
+        ],
+        tweets: [],
+      },
+      { username: "alice" },
+      null,
+    ),
+  ).component;
+  const header = component.components.find((child) => child.type === 9).components[0].content;
+  const text = component.components
+    .flatMap((child) => child.components ?? [child])
+    .filter((child) => child.type === 10)
+    .map((child) => child.content)
+    .join("\n");
+
+  assert.match(header, /^### Alice <:verified:/);
+  assert.match(header, /Affiliated with \[@PlaceholderC\]/);
+  assert.match(header, /<:automated:1485998146046656562> Automated by \[@ssoggycat\]/);
+  assert.doesNotMatch(header.split("\n")[0], /<:professional:/);
+  assert.match(text, /\[example\.com\]\(https:\/\/example\.com\/\)/);
+  assert.match(text, /<:professional:1486106054994558976> Maid & Butler Service/);
+  assert.match(text, /<:viewmore:1486115728720400544> \[About\]\(https:\/\/x\.com\/alice\/about\)/);
+  assert.match(text, /\*\*4,856\*\* Following\s+\*\*2,658\*\* Followers/);
+  assert.match(text, /\*\*Location\*\*/);
+  assert.match(text, /Hello Street Cats/);
+  assert.ok(
+    component.components.some(
+      (child) =>
+        child.type === 9 &&
+        child.accessory?.media?.url === "https://message.style/cdn/location.png",
+    ),
+  );
+  assert.equal(component.components.some((child) => child.type === 1), false);
+});
+
+test("profile requests render Discord metadata with a color sampled from the banner", async () => {
+  const image = new Image(2, 1);
+  image.setPixelAt(0, 0, 0x336699ff);
+  image.setPixelAt(1, 0, 0x336699ff);
+  const banner = await image.encodePNG();
+  const profile = {
+    name: "Alice",
+    screen_name: "alice",
+    description: "A test profile",
+    profile_banner_url: "https://pbs.twimg.com/profile_banners/1/banner.png",
+    profile_image_url_https: "https://pbs.twimg.com/profile_images/1/avatar_normal.jpg",
+    created_at: "2022-09-10T00:00:00.000Z",
+    followers_count: 1200,
+  };
+  const html = `<script id="__NEXT_DATA__" type="application/json">${JSON.stringify({
+    props: {
+      pageProps: {
+        headerProps: { screenName: "alice" },
+        timeline: {
+          entries: [
+            {
+              type: "tweet",
+              content: { tweet: { id_str: "456", text: "hello", user: profile } },
+            },
+          ],
+        },
+      },
+    },
+  })}</script>`;
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (input) => {
+    const url = new URL(input);
+    if (url.hostname === "syndication.twitter.com") return new Response(html);
+    if (url.hostname === "pbs.twimg.com") {
+      return new Response(banner, { headers: { "content-type": "image/png" } });
+    }
+    throw new Error(`unexpected fetch: ${url.href}`);
+  };
+
+  try {
+    const response = await handleRequest(discordRequest("https://x.com.coolsite.cv/alice"));
+    const body = await response.text();
+    assert.equal(response.status, 200);
+    assert.match(body, /property="og:title" content="Alice \(@alice\)"/);
+    assert.match(body, /property="og:image" content="https:\/\/pbs\.twimg\.com\/profile_banners\/1\/banner\.png"/);
+    assert.match(body, /name="theme-color" content="#336699"/);
+    assert.match(body, /\*\*1,200\*\* Followers/);
+
+    const component = getComponentEmbed(body);
+    assert.equal(component.type, 17);
+    assert.equal(component.accent_color, 0x336699);
+    assert.ok(countComponents(component) <= 40);
+    assert.ok(component.components.some((child) => child.type === 12));
+    assert.ok(component.components.some((child) => child.type === 9));
+    assert.ok(component.components.some((child) => child.type === 14));
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("profile requests fall back to FxTwitter when timeline syndication is rate-limited", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (input) => {
+    const url = new URL(input);
+    if (url.hostname === "syndication.twitter.com") {
+      return new Response("rate limited", { status: 429 });
+    }
+    if (url.hostname === "x.com") {
+      return new Response("profile page unavailable", { status: 403 });
+    }
+    if (url.hostname === "api.fxtwitter.com") {
+      assert.equal(url.pathname, "/2/profile/NASA");
+      assert.equal(url.searchParams.get("about_account"), "1");
+      return Response.json({
+        code: 200,
+        user: {
+          screen_name: "NASA",
+          id: "11348282",
+          name: "NASA",
+          description: "Making the seemingly impossible, possible.",
+          avatar_url: "https://pbs.twimg.com/profile_images/123/avatar_normal.jpg",
+          location: "Pale Blue Dot",
+          website: { url: "https://nasa.gov/", display_url: "nasa.gov" },
+          joined: "Wed Dec 19 20:20:32 +0000 2007",
+          protected: false,
+          followers: 92000000,
+          following: 115,
+          statuses: 74000,
+          verification: { verified: true, type: "government" },
+        },
+      });
+    }
+    throw new Error(`unexpected fetch: ${url.href}`);
+  };
+
+  try {
+    const response = await handleRequest(discordRequest("https://x.com.coolsite.cv/NASA"));
+    const body = await response.text();
+    assert.equal(response.status, 200);
+    const component = getComponentEmbed(body);
+    const text = component.components
+      .flatMap((child) => child.components ?? [child])
+      .filter((child) => child.type === 10)
+      .map((child) => child.content)
+      .join("\n");
+    assert.match(text, /NASA/);
+    assert.match(text, /<:government:/);
+    assert.match(text, /Pale Blue Dot/);
+    assert.match(text, /\*\*92,000,000\*\* Followers/);
+    assert.match(body, /nasa\.gov/);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("profile requests use X page metadata when timeline syndication is rate-limited", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (input) => {
+    const url = new URL(input);
+    if (url.hostname === "syndication.twitter.com") {
+      return new Response("rate limited", { status: 429 });
+    }
+    if (url.hostname === "x.com") {
+      assert.equal(url.pathname, "/NASA");
+      return new Response(
+        `<meta property="og:title" content="NASA (@NASA) on X">
+         <meta name="twitter:creator" content="@NASA">
+         <meta name="twitter:description" content="Science &amp; discovery">
+         <meta property="og:image" content="https://pbs.twimg.com/profile_images/123/avatar_400x400.jpg">
+         <meta name="twitter:label1" content="Posts">
+         <meta name="twitter:data1" content="74.6K">
+         <meta name="twitter:label2" content="Date joined">
+         <meta name="twitter:data2" content="December 2007">
+         $R[0]={i:"#$username#_profile#NASA{}",s:"success",l:$R[1]={affiliateLabelDescription:"Automated",affiliateLabelUrl:"https://x.com/ssoggycat",avatarUrl:"https://pbs.twimg.com/profile_images/123/avatar_normal.jpg",bannerUrl:"https://pbs.twimg.com/profile_banners/123/banner.jpg",createdAtMs:1662121772073,description:"Science & discovery",followers:2658,following:4856,hasHighlights:!1,isBlueVerified:!1,isOwnProfile:!1,location:"Location & spotlight",name:"NASA",profileStatus:"Available",restId:"11348282",screenName:"NASA",tweets:17714,verifiedType:null},ssr:!0}`,
+      );
+    }
+    if (url.hostname === "pbs.twimg.com") {
+      return new Response("banner unavailable", { status: 404 });
+    }
+    throw new Error(`unexpected fetch: ${url.href}`);
+  };
+
+  try {
+    const response = await handleRequest(discordRequest("https://x.com.coolsite.cv/NASA"));
+    const body = await response.text();
+    assert.equal(response.status, 200);
+    assert.match(body, /NASA \(@NASA\)/);
+    const component = getComponentEmbed(body);
+    const text = component.components
+      .flatMap((child) => child.components ?? [child])
+      .filter((child) => child.type === 10)
+      .map((child) => child.content)
+      .join("\n");
+    assert.match(text, /<:automated:1485998146046656562>/);
+    assert.match(text, /Automated by \[@ssoggycat\]/);
+    assert.match(text, /Science & discovery/);
+    assert.match(text, /Location & spotlight/);
+    assert.match(text, /Joined September 2022/);
+    assert.match(text, /\*\*4,856\*\* Following/);
+    assert.match(text, /\*\*2,658\*\* Followers/);
+    assert.doesNotMatch(text, /\*\*17,714\*\* Posts/);
+    assert.match(body, /\*\*17,714\*\* Posts/);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("post requests combine the syndication record with profile details", async () => {
+  const post = {
+    __typename: "Tweet",
+    id_str: "123",
+    text: "A public post",
+    favorite_count: 5,
+    view_count: 80,
+    bookmark_count: 2,
+    created_at: "2026-12-10T14:58:00.000Z",
+    user: { name: "Alice", screen_name: "alice" },
+  };
+  const user = {
+    name: "Alice",
+    screen_name: "alice",
+    description: "Profile details",
+    profile_image_url_https: "https://pbs.twimg.com/profile_images/123/avatar_normal.jpg",
+  };
+  const html = `<script id="__NEXT_DATA__" type="application/json">${JSON.stringify({
+    props: {
+      pageProps: {
+        headerProps: { screenName: "alice" },
+        timeline: {
+          entries: [{ type: "tweet", content: { tweet: { id_str: "123", user } } }],
+        },
+      },
+    },
+  })}</script>`;
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (input) => {
+    const url = new URL(input);
+    if (url.hostname === "cdn.syndication.twimg.com") {
+      assert.equal(url.searchParams.get("id"), "123");
+      return Response.json(post);
+    }
+    if (url.hostname === "syndication.twitter.com") return new Response(html);
+    throw new Error(`unexpected fetch: ${url.href}`);
+  };
+
+  try {
+    const response = await handleRequest(
+      discordRequest("https://x.com.coolsite.cv/alice/status/123"),
+    );
+    const body = await response.text();
+    assert.equal(response.status, 200);
+    assert.match(body, /A public post/);
+    assert.match(body, /likescolored:1486031769353326663&gt; \[5\]/);
+    assert.match(body, /viewmore:1486115728720400544&gt; \[View post\]/);
+    assert.match(body, /View post/);
+
+    const component = getComponentEmbed(body);
+    assert.equal(component.type, 17);
+    assert.ok(countComponents(component) <= 40);
+    assert.ok(component.components.some((child) => child.type === 9));
+    const text = JSON.stringify(component);
+    assert.match(text, /\[[^\]]*Dec 10, 2026\]\(https:\/\/x\.com\/alice\/status\/123\)/);
+    assert.match(text, /\*\*80\*\* Views/);
+    assert.match(text, /<:bookmark:1580600648775500017> 2/);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("tweet detail keeps the ancestor chain and displays five direct replies only by request", async (context) => {
+  const calls = [];
+  const user = {rest_id: "3", core: {screen_name: "alice", name: "Alice"}};
+  const tweet = (id, text, parent) => ({
+    rest_id: id,
+    core: {user_results: {result: user}},
+    legacy: {
+      full_text: text,
+      created_at: "2026-12-10T14:58:00.000Z",
+      in_reply_to_status_id_str: parent,
+      bookmark_count: 2,
+    },
+    views: {count: "11"},
+  });
+  const root = tweet("10", "ancestor body");
+  const focal = tweet("20", "focal body", "10");
+  focal.quoted_status_result = {result: tweet("300", "quote body", "20")};
+  const replies = Array.from({length: 6}, (_, index) =>
+    tweet(String(21 + index), "direct reply " + (index + 1), "20"));
+  const entry = (item) => ({content: {itemContent: {tweet_results: {result: item}}}});
+  context.mock.method(globalThis, "fetch", async (input) => {
+    const url = new URL(input);
+    const op = url.pathname.split("/").pop();
+    if (op === "TweetResultByRestId") return Response.json({data: {tweetResult: {result: focal}}});
+    if (op === "UserByScreenName") return Response.json({data: {user: {result: user}}});
+    if (op !== "TweetDetail") throw new Error("unexpected upstream query " + op);
+    calls.push(JSON.parse(url.searchParams.get("variables")).rankingMode);
+    return Response.json({data: {timeline: {instructions: [{
+      type: "TimelineAddEntries",
+      entries: [root, focal, tweet("40", "nested reply", "21"), ...replies].map(entry),
+    }]}}});
+  });
+  const env = {X_AUTH_4: "test", X_CT0_4: "test"};
+  const base = "https://x.com.coolsite.cv/alice/status/20";
+  const plain = JSON.stringify(getComponentEmbed(await (await handleRequest(discordRequest(base), env)).text()));
+  const ranked = JSON.stringify(getComponentEmbed(
+    await (await handleRequest(discordRequest(base + "?sort_replies=recent"), env)).text(),
+  ));
+  assert.match(plain, /ancestor body/);
+  assert.doesNotMatch(plain, /direct reply|nested reply/);
+  assert.match(ranked, /direct reply 5/);
+  assert.doesNotMatch(ranked, /direct reply 6|nested reply/);
+  assert.equal(ranked.match(/quote body/g)?.length, 1);
+  assert.deepEqual(calls, ["Relevance", "Recency"]);
+});
