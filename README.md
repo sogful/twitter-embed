@@ -1,9 +1,9 @@
 <p align="center">
 <img src=".github/logo.svg" width="200">
-<h1>twitter embeds enhanced</h1>
+<h1 align="center">twitter embeds enhanced</h1>
 </p>
 
-a cloudflare worker that provides overly formatted (component v2) embeds for discord. MAYBE it's too overboard, but i personally like it <img src=".github/lol.webp" width="18" align="center">
+a cloudflare worker that provides overly formatted (component v2) embeds for discord. MAYBE it's a bit too too overboard, but i personally like it <img src=".github/lol.webp" width="18" align="center">
 
 ## supported
 - tweets<br>
@@ -18,7 +18,7 @@ a cloudflare worker that provides overly formatted (component v2) embeds for dis
 - accounts<br>
   <sup>
   /``user``, /@``user``, /i/user/``id`` <br>
-  \+ /about, /following, /followers, /verified_followers.
+  \+ /about, /bio, /following, /followers, /verified_followers.
   </sup>
 - lists<br>
   <sup>/i/lists/``id``, /``user``/lists/``slug`` <br>
@@ -31,15 +31,19 @@ a cloudflare worker that provides overly formatted (component v2) embeds for dis
 - other web intents<br>
   <sup>/intent/tweet *or* /share, /intent/tweet?in_reply_to=``id``, /intent/retweet?tweet_id=``id``, /intent/like?tweet_id=``id``, /intent/user *or* /intent/follow (screen_name/user_id)</sup>
 
-## scraping
+1-5 tweet previews will appear for profiles, lists, communities etc, depending on what the character limit allows! <br>
+appending /nitter, ?nitter will change the redirect and all linked text to use nitter.
 
-to have more complete data that isn't from the guest session, the worker rotates accounts! probably use suspended ones<br>
-add an object with auth_token and ct0 for each twitter session you add in ``.env``'s X_SESSIONS, make sure to separate entries with commas<br>
-set the same array value as the worker secret X_SESSIONS for prod
+### setting up scraping
 
-powered by the one and only [emusks](https://emusks.tiago.zip/)
+it's relatively easy, add an object with auth_token and ct0 for each twitter session you add in ``.env``'s X_SESSIONS, make sure to separate entries with commas. preferably use suspended or throwaway accounts. this is morally correct as it's twitter <br>
+<sup>set the value as the worker secret X_SESSIONS for prod</sup>
+<br>
 
-## deploy
+for <2022 username history on /about, in ``.env`` set MEMORY_LOL_TOKEN to your [memory.lol](https://memory.lol/) google_token cookie <br>
+<sup>and the same as a worker secret in prod</sup>
+<br>
+to deploy:
 
 ```
 powershell
@@ -48,4 +52,11 @@ npm run dev
 npm test
 npm run check
 ```
+
+### credits
+scraping powered by the one and only [emusks](https://emusks.tiago.zip/)! <br>
+nitter links are powered by [ruf.st](https://ruf.st) <br>
+username history is powered by [memory.lol](https://memory.lol)
+
+
 
