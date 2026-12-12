@@ -1,0 +1,13 @@
+name = "x-discord-embed-enhancer"
+main = "src/index.js"
+compatibility_date = "2026-12-09"
+workers_dev = true
+
+routes = [
+  { pattern = "x.com.coolsite.cv", custom_domain = true }
+]
+
+[observability]
+enabled = true
+
+# use .env for local X_SESSIONS and a worker secret in production
