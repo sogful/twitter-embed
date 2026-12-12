@@ -384,6 +384,14 @@ test("standalone article links use the referenced post to build the preview", as
   });
   assert.equal(result.required[0].items[0].media.url, image);
   assert.equal(result.required[1].content, "-# [An article](https://x.com/i/article/123)\n-# The opening paragraph");
+  const post = {
+    id_str: "456",
+    user: {screen_name: "alice"},
+    article: {id: "123", title: "An article", image},
+    photos: [{url: image + "?name=large"}],
+  };
+  const {component} = JSON.parse(postComponentEmbed(post, "456", "https://x.com/alice/status/456"));
+  assert.deepEqual(component.components.filter(({type}) => type === 12).flatMap(({items}) => items.map(({media}) => media.url)), [image]);
 });
 
 test("long post text preserves blank lines and restricted metrics use dimmed icons", () => {
@@ -395,8 +403,8 @@ test("long post text preserves blank lines and restricted metrics use dimmed ico
   const {component} = JSON.parse(postComponentEmbed(tweet, "123", "https://x.com/alice/status/123"));
   const text = component.components.map(({content}) => content).filter(Boolean).join("\n");
   assert.match(text, /-# A{281}\n\n-# Second paragraph/);
-  assert.match(text, /<:replies_disabled:\d+> 5/);
-  assert.match(text, /<:likes_disabled:\d+> 3/);
+  assert.match(text, /<:replies_dimmed:\d+> 5/);
+  assert.match(text, /<:likes_dimmed:\d+> 3/);
   assert.match(text, /<:bookmark_disabled:\d+> 2/);
   assert.doesNotMatch(text, /in_reply_to=|intent\/like/);
   assert.match(text, /\[4\]\(https:\/\/x\.com\/intent\/retweet\?tweet_id=123\)/);

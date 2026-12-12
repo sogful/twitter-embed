@@ -105,7 +105,7 @@ export function separator() {
   return { type: 14, divider: true, spacing: 1 };
 }
 
-function postMediaUrls(tweet, includeCard = true) {
+function postMediaUrls(tweet, card = []) {
   const urls = [];
   for (const photo of tweet?.photos ?? []) {
     if (photo?.url) urls.push(photo.url);
@@ -136,9 +136,14 @@ function postMediaUrls(tweet, includeCard = true) {
   if (bestVideo?.src ?? bestVideo?.url) urls.push(bestVideo.src ?? bestVideo.url);
   else if (tweet?.video?.poster) urls.push(tweet.video.poster);
 
-  const fallback = postImage({...tweet, quoting: null, ...(includeCard ? {} : {card: null, card_details: null, article: null})});
+  const fallback = postImage({...tweet, quoting: null, ...(card.length ? {card: null, card_details: null, article: null} : {})});
   if (!urls.length && fallback) urls.push(fallback);
-  return [...new Set(urls.map(safeMediaUrl).filter(Boolean))].slice(0, MAX_MEDIA_ITEMS);
+  const artwork = card.flatMap((component) => component.items ?? [])
+    .map(({media}) => new URL(media.url)).map(({origin, pathname}) => origin + pathname);
+  return [...new Set(urls.map(safeMediaUrl).filter(Boolean))].filter((url) => {
+    const {origin, pathname} = new URL(url);
+    return !artwork.includes(origin + pathname);
+  }).slice(0, MAX_MEDIA_ITEMS);
 }
 
 function profilePostComponents(tweets, options) {
@@ -462,7 +467,7 @@ export function compactPost(tweet, {
   const date = postTimestamp(shown, postUrl(shown));
   const identity = `${quoted ? EMOJI.retweets + " " : ""}${postAuthor(shown)}${handle ? ` @${handle}` : ""}${affiliationText(shown.user)}`;
   const caption = [identity, date].filter(Boolean).join(" · ");
-  const text = formatPostText(shown) || (shown.article?.title
+  const text = formatPostText(shown) || (!quoted && shown.article?.title
     ? linkedText(shown.article.title, articleUrl(shown.article, postUrl(shown))) : "");
   const body = limitedText(text, maxLength, postUrl(shown));
   if (requireBody && text && body !== text) {
@@ -533,7 +538,7 @@ function quotePreview(tweet, mediaLimit) {
     : linkCard(quoted);
   return [
     compactPost(quoted, {metrics: quoted.restricted_actions?.length ? "restricted" : false, thumbnail: false, maxLength: 280, quoted: true}),
-    mediaGallery(postMediaUrls(quoted, !card.length).slice(0, mediaLimit)),
+    mediaGallery(postMediaUrls(quoted, card).slice(0, mediaLimit)),
     postMediaTags(quoted),
     ...card,
   ].filter(Boolean);
@@ -607,7 +612,7 @@ function fullPost(tweet, id, originalUrl, maxLength, mediaLimit) {
   const repost = repostText(tweet);
   if (shown.__typename === "TweetTombstone") return [repost && textDisplay(smallText(repost)), postNotice(shown)].filter(Boolean);
   const card = shown.article?.title ? articleComponents(shown.article, postUrl(shown) ?? url) : linkCard(shown);
-  const ownMedia = postMediaUrls(shown, !card.length).slice(0, mediaLimit);
+  const ownMedia = postMediaUrls(shown, card).slice(0, mediaLimit);
   const quotedMediaLimit = Math.max(0, Math.min(mediaLimit, MAX_MEDIA_ITEMS - ownMedia.length));
   const details = tweet.retweeting ? {...shown, created_at: tweet.created_at ?? shown.created_at} : tweet;
   return [

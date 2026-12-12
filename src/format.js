@@ -41,9 +41,9 @@ export const EMOJI = Object.freeze({
   grok: "<:grok:1580901235995967578>",
   joinchat: "<:joinchat:1580885898789265418>",
   user: "<:user:1580898074019233823>",
-  repliesDisabled: "<:replies_disabled:1581424364161597490>",
-  retweetsDisabled: "<:retweets_disabled:1581424803536179281>",
-  likesDisabled: "<:likes_disabled:1581424824662753402>",
+  repliesDisabled: "<:replies_dimmed:1581427268062806206>",
+  retweetsDisabled: "<:retweets_dimmed:1581427281866399804>",
+  likesDisabled: "<:likes_dimmed:1581427291278286900>",
   bookmarkDisabled: "<:bookmark_disabled:1581424841108619344>",
 });
 
