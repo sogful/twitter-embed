@@ -88,25 +88,48 @@ function accountLabel(value) {
   return ["parody", "commentary", "fan"].includes(label) ? label : undefined;
 }
 
+export function affiliationHandles(...values) {
+  const handles = new Map();
+  for (const value of values.flat(Infinity)) {
+    const source = value?.screen_name ?? value?.username ?? value?.user?.screen_name ??
+      value?.user_results?.result?.core?.screen_name ?? value?.url?.url ?? value?.url ?? value;
+    if (typeof source !== "string") continue;
+    const handle = source.match(/^@?([A-Za-z0-9_]{1,15})$/)?.[1] ??
+      source.match(/^https:\/\/(?:www\.)?(?:x|twitter)\.com\/([A-Za-z0-9_]{1,15})(?=\/?(?:[?#]|$))/i)?.[1];
+    if (handle && !handles.has(handle.toLowerCase())) handles.set(handle.toLowerCase(), handle);
+  }
+  return [...handles.values()];
+}
+
+function affiliationLabels(user) {
+  const fields = [user.affiliates_highlighted_label, user.identity_profile_labels_highlighted_label];
+  return fields.flatMap((field) => [field?.label, field?.labels].flat().filter(Boolean));
+}
+
+function userAffiliations(user) {
+  const reason = user.verification_info?.reason?.description;
+  const links = /\baffiliate\b/i.test(reason?.text ?? "")
+    ? reason.entities?.map((entity) => entity.ref?.url) : [];
+  const badges = affiliationLabels(user).filter((label) => !/^automated$/i.test(label.description ?? ""));
+  return affiliationHandles(user.affiliations, user.affiliation, user.affiliated_with, badges,
+    user.about_profile?.affiliate_username, links);
+}
+
 export function normalizeUser(user) {
   if (!user || typeof user !== "object") return null;
   if (user.result && !user.core && !user.legacy) return normalizeUser(user.result);
   const legacy = user.legacy ?? {};
   const core = user.core ?? {};
-  const affiliation = user.affiliates_highlighted_label?.label;
-  const highlighted = affiliation ?? user.highlighted_label ?? legacy.highlighted_label;
-  const fallbackLabel = affiliation ? null : highlighted;
-  const labelType = labelFromVerification(user) || fallbackLabel?.user_label_type || fallbackLabel?.userLabelType;
+  const highlighted = user.highlighted_label ?? legacy.highlighted_label ??
+    affiliationLabels(user).find((label) => /^automated$/i.test(label.description ?? ""));
+  const labelType = labelFromVerification(user) || highlighted?.user_label_type || highlighted?.userLabelType;
   const categories = (user.professional?.category ?? user.professional?.categories ?? [])
     .map((category) => category?.name ?? category)
     .filter((category) => typeof category === "string" && category);
   const label = accountLabel(user.parody_commentary_fan_label ?? legacy.parody_commentary_fan_label ??
     user.account_label ?? user.parody);
   const translator = user.profile_translation?.translator_type ?? legacy.translator_type ?? user.translator_type;
-  const affiliateHandle =
-    highlighted?.user?.screen_name ??
-    highlighted?.user_results?.result?.core?.screen_name ??
-    highlighted?.screen_name;
+  const affiliations = userAffiliations(user);
 
   return {
     id_str: user.rest_id ?? legacy.id_str ?? user.id_str,
@@ -142,11 +165,11 @@ export function normalizeUser(user) {
             ...(highlighted?.description ? { description: highlighted.description } : {}),
             ...(highlighted?.url ? { url: highlighted.url?.url ?? highlighted.url } : {}),
             ...(labelType ? { user_label_type: labelType } : {}),
-            ...(affiliateHandle ? { screen_name: affiliateHandle } : {}),
+            ...(highlighted?.screen_name ? {screen_name: highlighted.screen_name} : {}),
           },
         }
       : {}),
-    ...(affiliateHandle ? { affiliation: { screen_name: affiliateHandle } } : {}),
+    ...(affiliations.length ? {affiliations} : {}),
     pinned_tweet_ids: user.pinned_items?.tweet_ids_str ?? legacy.pinned_tweet_ids_str ?? [],
   };
 }
@@ -524,7 +547,7 @@ export function normalizeAbout(data) {
     usernameChangedAt: profile.username_changes?.last_changed_at_msec ??
       profile.username_changes?.last_changed_at ?? profile.username_changes?.last_changed_at_ms ?? null,
     verifiedSince: Number.isFinite(since) ? since : null,
-    affiliate: profile.affiliate_username ?? null,
+    affiliations: userAffiliations(user),
     identityVerified: user.verification_info?.is_identity_verified === true,
   };
 }

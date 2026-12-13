@@ -9,6 +9,8 @@ import {
   userBadges,
 } from "./format.js";
 
+import {affiliationHandles} from "./normalize.js";
+
 function hasValue(value) {
   return value !== undefined && value !== null && value !== "";
 }
@@ -33,12 +35,10 @@ function profileStats(user, component) {
   const username = user?.screen_name ?? user?.username;
   const profile = component && /^[A-Za-z0-9_]{1,15}$/.test(username ?? "") ? "https://x.com/" + username : null;
   if (formattedFollowing !== null) {
-    values.push(profile ? `**${linkedText(formattedFollowing + " Following", profile + "/following")}**`
-      : `**${formattedFollowing}** Following`);
+    values.push(linkedText(`**${formattedFollowing}** Following`, profile && profile + "/following"));
   }
   if (formattedFollowers !== null) {
-    values.push(profile ? `**${linkedText(formattedFollowers + " Followers", profile + "/followers")}**`
-      : `**${formattedFollowers}** Followers`);
+    values.push(linkedText(`**${formattedFollowers}** Followers`, profile && profile + "/followers"));
   }
   if (!component && formattedPosts !== null) values.push(`**${formattedPosts}** Tweets`);
   return values;
@@ -173,17 +173,11 @@ export function profileAutomation(user) {
 }
 
 export function profileAffiliation(user) {
-  const value = user?.affiliation ?? user?.affiliated_with;
-  if (typeof value === "string" && value.trim()) {
-    const handle = value.match(/@([A-Za-z0-9_]{1,15})/)?.[1];
-    return handle
-      ? `Affiliated with [@${handle}](https://x.com/${handle})`
-      : `Affiliated with ${value.trim()}`;
-  }
-  const handle = value?.screen_name ?? value?.username;
-  return typeof handle === "string" && /^[A-Za-z0-9_]{1,15}$/.test(handle)
-    ? `Affiliated with [@${handle}](https://x.com/${handle})`
-    : null;
+  const links = affiliationHandles(user?.affiliations, user?.affiliation, user?.affiliated_with)
+    .map((handle) => linkedText("@" + handle, "https://x.com/" + handle));
+  if (!links.length) return null;
+  const last = links.pop();
+  return "Affiliated with " + (links.length ? links.join(", ") + " and " : "") + last;
 }
 
 /*//////////////////////////////////////////////////////////////////////*/

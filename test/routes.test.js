@@ -618,8 +618,8 @@ test("profile embeds group badges, automation, and available spotlight sections"
   assert.match(text, /<:professional:1486106054994558976> Maid & Butler Service/);
   assert.match(text, /\[Joined September 2022\]\(https:\/\/x\.com\/alice\/about\)/);
   assert.doesNotMatch(text, /<:viewmore:|\[About\]/);
-  assert.match(text, /\*\*\[4,856 Following\]\(https:\/\/x\.com\/alice\/following\)\*\*/);
-  assert.match(text, /\*\*\[2,658 Followers\]\(https:\/\/x\.com\/alice\/followers\)\*\*/);
+  assert.match(text, /\[\*\*4,856\*\* Following\]\(https:\/\/x\.com\/alice\/following\)/);
+  assert.match(text, /\[\*\*2,658\*\* Followers\]\(https:\/\/x\.com\/alice\/followers\)/);
   assert.match(text, /\*\*Location\*\*/);
   assert.match(text, /Hello Street Cats/);
   assert.ok(
@@ -692,6 +692,27 @@ test("profile requests render Discord metadata with a color sampled from the ban
   }
 });
 
+test("profile and tweet previews list distinct affiliation handles without a standalone badge name", () => {
+  const user = normalizeUser({
+    core: {screen_name: "alice", name: "Alice"},
+    affiliates_highlighted_label: {labels: [
+      {description: "Badge nickname", url: {url: "https://twitter.com/First"}},
+      {user_results: {result: {core: {screen_name: "Second"}}}},
+    ]},
+    identity_profile_labels_highlighted_label: {label: {screen_name: "FIRST"}},
+    about_profile: {affiliate_username: "Third"},
+  });
+  assert.deepEqual(user.affiliations, ["First", "Second", "Third"]);
+
+  const links = "[@First](https://x.com/First), [@Second](https://x.com/Second) and [@Third](https://x.com/Third)";
+  const profile = JSON.parse(profileComponentEmbed({user, tweets: []}, {username: "alice"}));
+  const header = profile.component.components[0].content;
+  assert.ok(header.includes("(Affiliated with " + links + ")"));
+  assert.ok(!header.includes("Badge nickname"));
+  const tweet = compactPost({user, id_str: "123", text: "Tweet"});
+  assert.ok(tweet.content.includes("(affiliated with " + links + ")"));
+});
+
 test("profile requests fall back to FxTwitter when timeline syndication is rate-limited", async () => {
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async (input) => {
@@ -740,7 +761,7 @@ test("profile requests fall back to FxTwitter when timeline syndication is rate-
     assert.match(text, /NASA/);
     assert.match(text, /<:government:/);
     assert.match(text, /Pale Blue Dot/);
-    assert.match(text, /\*\*\[92,000,000 Followers\]\(https:\/\/x\.com\/NASA\/followers\)\*\*/);
+    assert.match(text, /\[\*\*92,000,000\*\* Followers\]\(https:\/\/x\.com\/NASA\/followers\)/);
     assert.match(body, /nasa\.gov/);
   } finally {
     globalThis.fetch = originalFetch;
@@ -790,8 +811,8 @@ test("profile requests use X page metadata when timeline syndication is rate-lim
     assert.match(text, /Science & discovery/);
     assert.match(text, /Location & spotlight/);
     assert.match(text, /\[Joined September 2022\]\(https:\/\/x\.com\/NASA\/about\)/);
-    assert.match(text, /\*\*\[4,856 Following\]\(https:\/\/x\.com\/NASA\/following\)\*\*/);
-    assert.match(text, /\*\*\[2,658 Followers\]\(https:\/\/x\.com\/NASA\/followers\)\*\*/);
+    assert.match(text, /\[\*\*4,856\*\* Following\]\(https:\/\/x\.com\/NASA\/following\)/);
+    assert.match(text, /\[\*\*2,658\*\* Followers\]\(https:\/\/x\.com\/NASA\/followers\)/);
     assert.doesNotMatch(text, /\*\*17,714\*\* Tweets/);
     assert.match(body, /\*\*17,714\*\* Tweets/);
   } finally {

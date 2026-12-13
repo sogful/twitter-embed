@@ -7,6 +7,7 @@ import { normalizedUsername, resolveTarget, xEquivalentUrl } from "./routes.js";
 export { resolveTarget } from "./routes.js";
 export {UpstreamError} from "./html.js";
 import {
+  affiliationHandles,
   normalizeAbout,
   normalizeStock,
   normalizeSpotlights,
@@ -446,6 +447,9 @@ function parseXProfilePage(html, target) {
     typeof source?.affiliateLabelDescription === "string"
       ? source.affiliateLabelDescription
       : undefined;
+  const affiliations = /\bautomated\b/i.test(affiliateLabelDescription ?? "")
+    ? [] : affiliationHandles(source?.affiliateLabelUrl);
+  const highlightedDescription = affiliations.length ? undefined : affiliateLabelDescription;
 
   if (!title && !description && !avatar) {
     throw new UpstreamError("twitter profile page did not include preview metadata", 502);
@@ -469,11 +473,12 @@ function parseXProfilePage(html, target) {
           : {}),
       ...(location ? { location } : {}),
       ...(source?.isBlueVerified === true ? { is_blue_verified: true } : {}),
-      ...(affiliateLabelDescription || verifiedLabelType
+      ...(affiliations.length ? {affiliations} : {}),
+      ...(highlightedDescription || verifiedLabelType
         ? {
             highlighted_label: {
-              ...(affiliateLabelDescription
-                ? { description: affiliateLabelDescription }
+              ...(highlightedDescription
+                ? { description: highlightedDescription }
                 : {}),
               ...(typeof source?.affiliateLabelUrl === "string"
                 ? { url: source.affiliateLabelUrl }
@@ -611,8 +616,8 @@ async function fetchAuthenticatedProfile(target, env, summary = false) {
 
   const about = aboutData ? normalizeAbout(aboutData) : null;
   if (about) user.about = about;
-  if (about?.affiliate && !user.affiliation && /^[A-Za-z0-9_]{1,15}$/.test(about.affiliate)) {
-    user.affiliation = { screen_name: about.affiliate };
+  if (about?.affiliations.length) {
+    user.affiliations = affiliationHandles(user.affiliations, about.affiliations);
   }
 
   const tweets = tweetsData ? timelineTweets(tweetsData) : [];
