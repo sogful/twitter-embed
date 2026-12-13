@@ -40,7 +40,7 @@ function profileStats(user, component) {
     values.push(profile ? `**${linkedText(formattedFollowers, profile + "/followers")}** ${linkedText("Followers", profile + "/followers")}`
       : `**${formattedFollowers}** Followers`);
   }
-  if (!component && formattedPosts !== null) values.push(`**${formattedPosts}** Posts`);
+  if (!component && formattedPosts !== null) values.push(`**${formattedPosts}** Tweets`);
   return values;
 }
 

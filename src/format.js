@@ -203,11 +203,11 @@ function quoteLine(tweet) {
   const quoted = tweet?.quoting;
   if (!quoted) return null;
   const username = quoted.user?.screen_name;
-  const text = singleLine(formatPostText(quoted) || "Quoted post");
+  const text = singleLine(formatPostText(quoted) || "Quoted tweet");
   const handle =
     username && /^[A-Za-z0-9_]{1,15}$/.test(username)
       ? linkedText(`@${username}`, `https://x.com/${username}`)
-      : "Quoted post";
+      : "Quoted tweet";
   return `> ${handle}: ${text}`;
 }
 
@@ -345,7 +345,7 @@ export function postDescription(tweet) {
     typeof postId === "string" && /^\d{1,30}$/.test(postId)
       ? `https://x.com/${username && /^[A-Za-z0-9_]{1,15}$/.test(username) ? username : "i/web"}/status/${postId}`
       : null;
-  const name = user?.name ?? (username ? `@${username}` : "twitter post");
+  const name = user?.name ?? (username ? `@${username}` : "twitter tweet");
   const badges = userBadges(user);
   const created = formatDate(tweet?.created_at, {
     month: "short",
@@ -362,7 +362,7 @@ export function postDescription(tweet) {
   if (tweet?.in_reply_to_screen_name && /^[A-Za-z0-9_]{1,15}$/.test(tweet.in_reply_to_screen_name)) {
     lines.push(`Replying to ${linkedText(`@${tweet.in_reply_to_screen_name}`, `https://x.com/${tweet.in_reply_to_screen_name}`)}`);
   }
-  if (tweet?.retweeting) lines.push("Reposted");
+  if (tweet?.retweeting) lines.push("Retweeted");
   if (text) lines.push(text);
   const quoted = quoteLine(tweet);
   if (quoted) lines.push(quoted);
@@ -413,7 +413,7 @@ export function postDescription(tweet) {
   if (tweet?.isEdited || (tweet?.edit_control?.edit_tweet_ids?.length ?? 0) > 1) {
     lines.push(`${EMOJI.edit} Edited`);
   }
-  if (postUrl) lines.push(`${EMOJI.viewMore} ${linkedText("View post", postUrl)}`);
+  if (postUrl) lines.push(`${EMOJI.viewMore} ${linkedText("View tweet", postUrl)}`);
 
   return lines.join("\n");
 }

@@ -1,26 +1,26 @@
 {
   "private": {
     "kind": "private",
-    "text": "You’re unable to view this post because this account owner limits who can view their posts.",
+    "text": "You’re unable to view this tweet because this account owner limits who can view their tweets.",
     "url": "https://help.x.com/rules-and-policies/notices-on-x"
   },
   "rules": {
     "kind": "rules",
-    "text": "This post violated the twitter rules.",
+    "text": "This tweet violated the twitter rules.",
     "url": "https://help.x.com/rules-and-policies/enforcement-options"
   },
   "deleted": {
     "kind": "deleted",
-    "text": "This post was deleted by the post author.",
+    "text": "This tweet was deleted by the tweet author.",
     "url": "https://help.x.com/rules-and-policies/notices-on-x"
   },
   "public-interest": {
     "kind": "public-interest",
-    "text": "This Post violated the twitter rules. However, twitter has determined that it may be in the public’s interest for the Post to remain accessible.",
+    "text": "This Tweet violated the twitter rules. However, twitter has determined that it may be in the public’s interest for the Tweet to remain accessible.",
     "url": "https://help.x.com/rules-and-policies/public-interest"
   },
   "unavailable": {
     "kind": "unavailable",
-    "text": "This post is unavailable."
+    "text": "This tweet is unavailable."
   }
 }

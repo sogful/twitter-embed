@@ -357,7 +357,7 @@ function tweetHandle(tweet) {
 function postAuthor(tweet) {
   const badges = userBadges(tweet?.user)
     .filter((badge) => badge !== EMOJI.automated && badge !== EMOJI.professional && badge !== EMOJI.parody);
-  const name = tweet?.user?.name ?? (tweetHandle(tweet) ? `@${tweetHandle(tweet)}` : "twitter post");
+  const name = tweet?.user?.name ?? (tweetHandle(tweet) ? `@${tweetHandle(tweet)}` : "twitter tweet");
   return `**${[markdownLabel(name), ...badges].join(" ")}**`;
 }
 
@@ -369,7 +369,7 @@ function postTimestamp(tweet, url, timeFirst = false) {
     ? provided : snowflake && snowflake <= Date.now() + 86_400_000 ? snowflake : null;
   const date = formatDate(timestamp, {month: "short", day: "numeric", year: "numeric"});
   const time = formatDate(timestamp, {hour: "numeric", minute: "2-digit"});
-  const label = date && time ? (timeFirst ? `${time} · ${date}` : `${date} ${time}`) : "View post";
+  const label = date && time ? (timeFirst ? `${time} · ${date}` : `${date} ${time}`) : "View tweet";
   return url ? `[${label}](${url})` : date && time ? label : "";
 }
 
@@ -388,16 +388,16 @@ function affiliationText(user) {
 
 function postNotice(tweet) {
   const {kind, text, url} = tweet?.notice ?? {};
-  const message = text || (tweet?.__typename === "TweetTombstone" ? "This post is unavailable." : "");
+  const message = text || (tweet?.__typename === "TweetTombstone" ? "This tweet is unavailable." : "");
   if (!message) return null;
   const notice = smallText(`\\[${literalMarkdown(message)}${url ? " " + linkedText("Learn more", url) : ""}\\]`);
   return textDisplay(kind === "visibility-limited" ? `**${EMOJI.info} Visibility Limited**\n${notice}` : notice);
 }
 
 function repostText(tweet) {
-  if (tweet.retweeting && tweet.user?.name) return `${EMOJI.retweets} ${markdownLabel(tweet.user.name)} reposted`;
+  if (tweet.retweeting && tweet.user?.name) return `${EMOJI.retweets} ${markdownLabel(tweet.user.name)} retweeted`;
   const handle = tweet.manual_retweet;
-  return handle ? `${EMOJI.retweets} ${linkedText("@" + handle, "https://x.com/" + handle)} reposted by ${markdownLabel(tweet.user?.name ?? tweetHandle(tweet) ?? "twitter user")}` : "";
+  return handle ? `${EMOJI.retweets} Retweet of ${linkedText("@" + handle, "https://x.com/" + handle)}` : "";
 }
 
 function replyContext(tweet) {
@@ -670,12 +670,12 @@ function fullPost(tweet, id, originalUrl, maxLength, mediaLimit) {
 }
 
 export function postComponentEmbed(tweet, id, originalUrl, color, conversation = {}, guest = false) {
-  if (!tweet) return createPayload([textDisplay("This post is unavailable on twitter.")], [], color);
+  if (!tweet) return createPayload([textDisplay("This tweet is unavailable on twitter.")], [], color);
   if (tweet.__typename === "TweetTombstone") return createPayload([postNotice(tweet)], [], color, originalUrl, guest);
   if (!tweet.user && !tweet.id_str && !tweet.id && !tweet.created_at) {
     return createPayload(
-      [textDisplay(smallText(formatPostText(tweet) || "This post is unavailable on twitter."))],
-      [actionRow([linkButton("View post", originalUrl)])],
+      [textDisplay(smallText(formatPostText(tweet) || "This tweet is unavailable on twitter."))],
+      [actionRow([linkButton("View tweet", originalUrl)])],
       color,
       originalUrl,
       guest,
@@ -737,9 +737,9 @@ export function postComponentEmbed(tweet, id, originalUrl, color, conversation =
 
 export function intentComponentEmbed(target) {
   const labels = {
-    tweet: "Write a post",
-    retweet: "Repost",
-    like: "Like a post",
+    tweet: "Write a tweet",
+    retweet: "Retweet",
+    like: "Like a tweet",
     follow: "Follow an account",
     user: "View an twitter profile",
   };

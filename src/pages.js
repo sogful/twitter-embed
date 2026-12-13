@@ -267,7 +267,7 @@ function communityabout(community) {
   return [
     "### Community Info",
     value(community.description ?? community.core?.description),
-    `${EMOJI.users} Only members can post.`,
+    `${EMOJI.users} Only members can tweet.`,
     `${EMOJI.globe} **All Communities are publicly visible.**`,
     jointext && "-# " + jointext,
     (created || creator) && `-# ${EMOJI.joinDate} Created${created ? " " + created : ""}${creator ? ` by [**@${creator}**](https://x.com/${creator})` : ""}`,

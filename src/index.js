@@ -789,7 +789,7 @@ async function postPage(target, currentUrl, env) {
   ]);
   Object.assign(shown, counts);
   if (stock) enrichedTweet.stock = stock;
-  const displayName = user?.name ?? (username ? `@${username}` : "twitter post");
+  const displayName = user?.name ?? (username ? `@${username}` : "twitter tweet");
   const title = `${displayName} on twitter`;
   const description = postDescription(enrichedTweet) || title;
   const originalUrl = postOriginalUrl(tweet, id);
@@ -811,9 +811,9 @@ async function postPage(target, currentUrl, env) {
 
 function unavailablePostResponse(tweet, target, currentUrl) {
   const originalUrl = postOriginalUrl(tweet, target.id);
-  const description = tweet?.notice?.text ?? "This post is unavailable.";
+  const description = tweet?.notice?.text ?? "This tweet is unavailable.";
   const componentEmbed = postComponentEmbed(tweet, target.id, originalUrl, null, {}, target.guest);
-  return htmlResponse(pageHtml({title: "Post on twitter", description, currentUrl, originalUrl, componentEmbed, guest: target.guest}));
+  return htmlResponse(pageHtml({title: "Tweet on twitter", description, currentUrl, originalUrl, componentEmbed, guest: target.guest}));
 }
 
 /*//////////////////////////////////////////////////////////////////////*/
@@ -885,9 +885,9 @@ async function fetchUsernameHistory(username, env) {
 
 function intentPage(target, currentUrl) {
   const actionLabels = {
-    tweet: "Write a post",
-    retweet: "Repost",
-    like: "Like a post",
+    tweet: "Write a tweet",
+    retweet: "Retweet",
+    like: "Like a tweet",
     follow: "Follow an account",
     user: "View an twitter profile",
   };
@@ -926,7 +926,7 @@ export async function handleRequest(request, env = {}) {
   const target = resolveTarget(url);
   if (!target) {
     const response = new Response(
-      "Use an twitter profile, post, or supported web-intent URL. Replace x.com with x.com.coolsite.cv.",
+      "Use a twitter profile, tweet, or supported web-intent URL. Replace x.com with x.com.coolsite.cv.",
       { status: 404, headers: { "Content-Type": "text/plain; charset=utf-8" } },
     );
     return request.method === "HEAD" ? new Response(null, response) : response;

@@ -172,7 +172,7 @@ test("component payloads stay within Discord limits and escape script-closing te
     }),
   ).component;
   assert.equal(intent.type, 17);
-  assert.equal(intent.components[0].content, "## Write a post [[Open on twitter]](https://x.com/intent/tweet)");
+  assert.equal(intent.components[0].content, "## Write a tweet [[Open on twitter]](https://x.com/intent/tweet)");
 });
 
 test("profile syndication data parses the account matching the timeline header", () => {
@@ -388,7 +388,7 @@ test("visibility limitation and author deletion render distinct bracketed notice
   const deleted = normalizeTweet({__typename: "TweetUnavailable", reason: "Deleted"}, "123");
   const notice = JSON.parse(postComponentEmbed(deleted, "123", url)).component.components[0].content;
   assert.equal(notice,
-    "-# \\[This post was deleted by the post author. [Learn more](https://help.x.com/rules-and-policies/notices-on-x)\\]");
+    "-# \\[This tweet was deleted by the tweet author. [Learn more](https://help.x.com/rules-and-policies/notices-on-x)\\]");
 });
 
 test("a timeline skips a cut tweet with no usable excerpt and keeps photo-only posts", () => {
@@ -405,6 +405,19 @@ test("a timeline skips a cut tweet with no usable excerpt and keeps photo-only p
     id_str: "124", user: tweet.user, photos: [{url: "https://pbs.twimg.com/media/photo.jpg"}],
   }, {requireBody: true});
   assert.equal(photo.accessory.media.url, "https://pbs.twimg.com/media/photo.jpg");
+});
+
+test("manual retweets attribute the source without repeating the displayed author", () => {
+  const tweet = normalizeTweet({
+    rest_id: "123",
+    user: {name: "Cool guy!", screen_name: "cool"},
+    legacy: {full_text: "RT @Shinaxite_: didi"},
+  });
+  const preview = compactPost(tweet);
+  assert.match(preview.content, /Retweet of \[@Shinaxite_\]\(https:\/\/x\.com\/Shinaxite_\)/);
+  assert.equal(preview.content.match(/Cool guy/g)?.length, 1);
+  assert.doesNotMatch(preview.content, /reposted by|RT @/);
+  assert.match(preview.content, /didi/);
 });
 
 test("profile text and spotlight addresses preserve at most two line breaks", () => {
@@ -758,8 +771,8 @@ test("profile requests use X page metadata when timeline syndication is rate-lim
     assert.match(text, /\[Joined September 2022\]\(https:\/\/x\.com\/NASA\/about\)/);
     assert.match(text, /\*\*\[4,856\]\(https:\/\/x\.com\/NASA\/following\)\*\*/);
     assert.match(text, /\*\*\[2,658\]\(https:\/\/x\.com\/NASA\/followers\)\*\*/);
-    assert.doesNotMatch(text, /\*\*17,714\*\* Posts/);
-    assert.match(body, /\*\*17,714\*\* Posts/);
+    assert.doesNotMatch(text, /\*\*17,714\*\* Tweets/);
+    assert.match(body, /\*\*17,714\*\* Tweets/);
   } finally {
     globalThis.fetch = originalFetch;
   }
@@ -816,8 +829,8 @@ test("post requests supplement missing syndication counts without replacing valu
     assert.equal(response.status, 200);
     assert.match(body, /A public post/);
     assert.match(body, /likescolored:1486031769353326663&gt; \[5\]/);
-    assert.match(body, /viewmore:1486115728720400544&gt; \[View post\]/);
-    assert.match(body, /View post/);
+    assert.match(body, /viewmore:1486115728720400544&gt; \[View tweet\]/);
+    assert.match(body, /View tweet/);
 
     const component = getComponentEmbed(body);
     assert.equal(component.type, 17);

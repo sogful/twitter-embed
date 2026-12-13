@@ -32,7 +32,7 @@ test("post descriptions format available stats and skip missing fields", () => {
   );
   assert.match(
     description,
-    /<:viewmore:1486115728720400544> \[View post\]\(https:\/\/x\.com\/example\/status\/123\)/,
+    /<:viewmore:1486115728720400544> \[View tweet\]\(https:\/\/x\.com\/example\/status\/123\)/,
   );
   assert.doesNotMatch(description, /\[<:[^>]+>/);
   assert.doesNotMatch(description, /undefined|null/);
