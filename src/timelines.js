@@ -49,12 +49,19 @@ async function publicReplies(user, count) {
   if (!/^[a-z\d_]{1,15}$/i.test(user.screen_name)) return null;
   try {
     const response = await fetch("https://ruf.st/" + user.screen_name + "/with_replies/rss", {
-      headers: {accept: "application/rss+xml, text/xml, application/xml"},
-      signal: AbortSignal.timeout(2500),
-      redirect: "error",
-      cf: {cacheTtl: 300, cacheEverything: true},
+      headers: {
+        accept: "application/rss+xml, text/xml, application/xml",
+        "user-agent": "twtembed/1.0",
+      },
+      signal: AbortSignal.timeout(4500),
+      redirect: "manual",
+      cf: {cacheTtlByStatus: {"200-299": 300, "300-599": 0}},
     });
-    if (!response.ok || !response.body) return null;
+    if (!response.ok || !response.body) {
+      await response.body?.cancel();
+      console.warn("public replies feed returned HTTP " + response.status);
+      return null;
+    }
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
     let size = 0;
@@ -70,8 +77,11 @@ async function publicReplies(user, count) {
       xml += decoder.decode(value, {stream: true});
     }
     xml += decoder.decode();
-    return /<rss(?:\s|>)/i.test(xml) ? rssReplies(xml, user, count) : null;
-  } catch {
+    if (/<rss(?:\s|>)/i.test(xml)) return rssReplies(xml, user, count);
+    console.warn("public replies feed did not return RSS");
+    return null;
+  } catch (error) {
+    console.warn("public replies feed request failed", error?.cause?.code ?? error?.name);
     return null;
   }
 }

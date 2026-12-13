@@ -1115,6 +1115,7 @@ test("a denied profile replies timeline falls back to public replies without sen
     const url = new URL(input);
     if (url.hostname === "ruf.st") {
       assert.equal(url.pathname, "/alice/with_replies/rss");
+      assert.equal(options.redirect, "manual");
       assert.equal(new Headers(options.headers).has("cookie"), false);
       assert.equal(new Headers(options.headers).has("authorization"), false);
       fallbacks += 1;
