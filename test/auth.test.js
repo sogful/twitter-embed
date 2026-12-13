@@ -5,7 +5,7 @@ import { EMOJI, postDescription, userBadges } from "../src/format.js";
 import { handleRequest } from "../src/index.js";
 import { normalizeTweet, normalizeUser, timelineTweets, tweetConversation } from "../src/normalize.js";
 import { loadSessions } from "../src/sessions.js";
-import { resetSessionRotation } from "../src/graphql.js";
+import { resetSessionRotation, twitterJson } from "../src/graphql.js";
 
 test("session loader accepts quoted hyphenated and underscored token pairs", () => {
   const sessions = loadSessions({
@@ -138,6 +138,18 @@ test("a display range distinguishes reply context from intentional leading menti
   assert.equal(reply.full_text.slice(reply.reply_text_start), "@carol thanks");
   assert.deepEqual(normalizeTweet({rest_id: "5", legacy: {...legacy, display_text_range: [0, 25]}}).reply_to, []);
   assert.equal(normalizeTweet({rest_id: "6", legacy: {full_text: "RT @alice: thanks"}}).manual_retweet, "alice");
+});
+
+test("a denied twitter operation leaves the same session available for another operation", async (context) => {
+  resetSessionRotation();
+  const sessions = [{label: "operation-test", authToken: "test", ct0: "test"}];
+  context.mock.method(globalThis, "fetch", async (url) => url.pathname === "/TweetResultByRestId"
+    ? Response.json({errors: [{code: 64}]}, {status: 403})
+    : Response.json({translationState: "Success"}));
+  await assert.rejects(twitterJson(sessions, new URL("https://api.x.com/TweetResultByRestId"), {name: "TweetResultByRestId"}), /403/);
+  const translated = await twitterJson(sessions, new URL("https://api.x.com/translateTweet"), {name: "translation"});
+  assert.equal(translated.translationState, "Success");
+  resetSessionRotation();
 });
 
 test("authenticated post requests use a configured session and fall back when it fails", async () => {

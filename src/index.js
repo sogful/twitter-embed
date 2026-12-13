@@ -14,6 +14,7 @@ import {
   normalizeTweet,
   normalizeUser,
   profilePageIdentity,
+  profilePageTweets,
   tweetConversation,
 } from "./normalize.js";
 import { loadSessions } from "./sessions.js";
@@ -494,7 +495,7 @@ function parseXProfilePage(html, target) {
           }
         : {}),
     },
-    tweets: [],
+    tweets: target.tab === "tweets" ? profilePageTweets(html, username) : [],
     latestTweetId: null,
   };
 }
@@ -605,13 +606,20 @@ async function fetchAuthenticatedProfile(target, env, summary = false) {
   const userData = await graphql(sessions, "UserByScreenName", {
     screen_name: username,
     withSafetyModeUserFields: true,
+  }).catch((error) => {
+    if (!target.tab) throw error;
+    return null;
   });
-  const user = normalizeUser(userData?.user?.result);
+  const authenticated = normalizeUser(userData?.user?.result);
+  const publicprofile = !authenticated?.id_str && target.tab
+    ? await fetchXProfilePage({...target, username}).catch(() => null) : null;
+  const user = authenticated?.id_str ? authenticated : publicprofile?.user;
   if (!user?.screen_name || !user.id_str) return null;
   if (summary) return {user, tweets: []};
 
   const [tweets, aboutData, spotlightData] = await Promise.all([
-    profileTimeline(user, target.tab, sessions, (id) => fetchAuthenticatedTweet(id, env)),
+    profileTimeline(user, target.tab, sessions, (id) => fetchAuthenticatedTweet(id, env), async () =>
+      (publicprofile ?? await fetchXProfilePage({...target, username})).tweets),
     graphql(sessions, "AboutAccountQuery", { screenName: user.screen_name }).catch(() => null),
     graphql(sessions, "ProfileSpotlightsQuery", { screen_name: user.screen_name }).catch(() => null),
   ]);
@@ -625,7 +633,8 @@ async function fetchAuthenticatedProfile(target, env, summary = false) {
   const spotlights = spotlightData ? normalizeSpotlights(spotlightData) : {};
   return {
     user,
-    tweets,
+    tweets: tweets ?? [],
+    timelineUnavailable: tweets === null,
     locationSpotlight: spotlights.locationSpotlight,
     communities: spotlights.communities ?? [],
   };

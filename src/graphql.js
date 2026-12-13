@@ -10,17 +10,18 @@ const QUERY_BUDGET_MS = 5_000;
 let rotation = 0;
 const cooledUntil = new Map();
 
-function orderedSessions(sessions) {
+function orderedSessions(sessions, operation) {
   const now = Date.now();
   const start = rotation % sessions.length;
   rotation += 1;
   return [...sessions.slice(start), ...sessions.slice(0, start)]
-    .filter((session) => (cooledUntil.get(session.label) ?? 0) <= now);
+    .filter(({label}) => (cooledUntil.get(label) ?? 0) <= now &&
+      (cooledUntil.get(label + "/" + operation) ?? 0) <= now);
 }
 
-function cool(session, status) {
+function cool(session, status, operation) {
   cooledUntil.set(
-    session.label,
+    operation ? session.label + "/" + operation : session.label,
     Date.now() + (status === 429 ? RATE_COOLDOWN_MS : AUTH_COOLDOWN_MS),
   );
 }
@@ -55,7 +56,7 @@ export async function twitterJson(sessions, url, {
 
   let lastError = null;
   const deadline = Date.now() + QUERY_BUDGET_MS;
-  for (const session of orderedSessions(sessions)) {
+  for (const session of orderedSessions(sessions, name)) {
     const remaining = deadline - Date.now();
     if (remaining <= 0) break;
     try {
@@ -84,9 +85,9 @@ export async function twitterJson(sessions, url, {
       }
 
       const errorCode = json?.errors?.[0]?.code;
-      const authFailed = response.status === 401 || response.status === 403 || errorCode === 32 || errorCode === 353;
-      if (response.status === 429 || authFailed) {
-        cool(session, response.status);
+      const authFailed = response.status === 401 || errorCode === 32 || errorCode === 353;
+      if (response.status === 429 || response.status === 403 || authFailed) {
+        cool(session, response.status, authFailed ? null : name);
         lastError = new Error(`twitter session ${session.label} returned HTTP ${response.status}`);
         lastError.status = response.status;
         continue;

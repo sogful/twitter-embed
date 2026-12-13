@@ -342,6 +342,10 @@ export function profileComponentEmbed(profile, target, color) {
   const optional = [];
   const spotlights = profileSpotlights(profile);
   if (spotlights.length) optional.push([separator(), spotlights[0]], ...spotlights.slice(1));
+  if (profile?.timelineUnavailable) {
+    const label = target.tab === "replies" ? "replies" : "tweets";
+    required.push(textDisplay(smallText("Couldn't load " + label + " from twitter.")));
+  }
   const posts = profile?.tweets ?? [];
   let thread = [];
   for (const options of [

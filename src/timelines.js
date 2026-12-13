@@ -3,7 +3,7 @@ import {timelineTweets} from "./normalize.js";
 
 /*//////////////////////////////////////////////////////////////////////*/
 
-export async function profileTimeline(user, tab, sessions, readTweet) {
+export async function profileTimeline(user, tab, sessions, readTweet, readFallback) {
   if (!tab || user.protected) return [];
   const query = (name, variables) => graphql(sessions, name, variables).catch(() => null);
   const count = 5;
@@ -13,6 +13,7 @@ export async function profileTimeline(user, tab, sessions, readTweet) {
       includePromotedContent: false, withVoice: true, withV2Timeline: true};
     const operations = tab === "replies" ? ["UserRepliesTimeline"] : ["UserPhotoTimeline", "UserVideoTimeline"];
     const timelines = await Promise.all(operations.map((operation) => query(operation, variables)));
+    if (!timelines.some(Boolean)) return null;
     const seen = new Set();
     const handle = user.screen_name.toLowerCase();
     return timelines.flatMap((timeline) => timelineTweets(timeline)).filter((tweet) => {
@@ -37,5 +38,5 @@ export async function profileTimeline(user, tab, sessions, readTweet) {
     const pinned = await readTweet(missing).catch(() => null);
     if (pinned?.text) tweets.unshift({...pinned, pinned: true});
   }
-  return tweets;
+  return tweets.length ? tweets : readFallback().catch(() => []);
 }

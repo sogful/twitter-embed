@@ -126,21 +126,35 @@ function professionalId(professional) {
   }
 }
 
-export function profilePageIdentity(html, username) {
-  if (!username) return null;
+function* profilePageResults(html, username) {
+  if (!username) return;
   for (const [, payload] of html.matchAll(/\bvalue:("(?:\\.|[^"\\])*")/g)) {
     if (!payload.startsWith('"{\\"data\\":{\\"user_result_by_screen_name\\":')) continue;
     try {
       const data = JSON.parse(JSON.parse(payload));
       const result = data?.data?.user_result_by_screen_name?.result;
-      if (!result?.identity_profile_labels_highlighted_label && !result?.professional) continue;
-      const user = normalizeUser(result);
-      if (user?.screen_name?.toLowerCase() === username.toLowerCase()) return user;
+      if ((result?.core?.screen_name ?? result?.legacy?.screen_name)?.toLowerCase() === username.toLowerCase()) {
+        yield result;
+      }
     } catch {
       continue;
     }
   }
+}
+
+export function profilePageIdentity(html, username) {
+  for (const result of profilePageResults(html, username)) {
+    if (result.identity_profile_labels_highlighted_label || result.professional) return normalizeUser(result);
+  }
   return null;
+}
+
+export function profilePageTweets(html, username) {
+  for (const result of profilePageResults(html, username)) {
+    const tweets = timelineTweets(result);
+    if (tweets.length) return tweets.slice(0, 5);
+  }
+  return [];
 }
 
 export function normalizeUser(user) {
