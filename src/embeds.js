@@ -115,12 +115,24 @@ export function separator() {
 
 /*//////////////////////////////////////////////////////////////////////*/
 
-function postMediaUrls(tweet, card = []) {
-  const details = [
+function postMediaDetails(tweet) {
+  return [
     ...(tweet?.mediaDetails ?? []),
     ...(tweet?.extended_entities?.media ?? []),
     ...(tweet?.entities?.media ?? []),
   ];
+}
+
+function postMediaUnavailable(tweet) {
+  return postMediaDetails(tweet).some((media) => {
+    const availability = media.ext_media_availability ?? media.media_availability;
+    return dmcaPlaceholder(media) || /^(?:unavailable)$/i.test(availability?.status ?? "") ||
+      /^(?:deleted|dmca|dmcaed|copyright)$/i.test(availability?.reason ?? "");
+  });
+}
+
+function postMediaUrls(tweet, card = []) {
+  const details = postMediaDetails(tweet);
   const removed = new Map(details.filter((media) => media.media_url_https && dmcaPlaceholder(media))
     .map((media) => [media.media_url_https, dmcaPlaceholder(media)]));
   const urls = (tweet?.photos ?? []).map(({url}) => removed.get(url) ?? url).filter(Boolean);
@@ -312,15 +324,15 @@ export function profileComponentEmbed(profile, target, color) {
   const banner = safeMediaUrl(profileBanner(user));
   const avatar = safeMediaUrl(profileImage(user));
   const username = user?.screen_name ?? user?.username ?? target.username;
-  const header = (compactStats = false) => section(
-    [profileHeader(user, target), profileDetails(user, {component: true, compactStats})].filter(Boolean).join("\n"),
+  const header = section(
+    [profileHeader(user, target), profileDetails(user, {component: true})].filter(Boolean).join("\n"),
     avatar,
     username ? `@${username}'s profile picture` : undefined,
   );
   const required = [];
 
   if (banner) required.push(mediaGallery([banner], username ? `@${username}'s banner` : "Profile banner"));
-  const headerIndex = required.push(header()) - 1;
+  required.push(header);
   if (!user && target.username) {
     required.push(textDisplay(`No public profile details were returned for @${target.username}.`));
   }
@@ -331,9 +343,8 @@ export function profileComponentEmbed(profile, target, color) {
   const posts = profile?.tweets ?? [];
   let thread = [];
   for (const options of [
-    {mediaLinks: true}, {maxLength: 100}, {maxLength: 70}, {maxLength: 55, compactStats: true, omitAccountLabelsFor: username},
+    {mediaLinks: true}, {maxLength: 100}, {maxLength: 70}, {maxLength: 55, omitAccountLabelsFor: username},
   ]) {
-    if (options.compactStats) required[headerIndex] = header(true);
     const previews = profilePostComponents(posts, options);
     thread = previews.length ? [[separator(), previews[0]], ...previews.slice(1)] : [];
     const payload = serializePayload([...required, ...optional, ...thread], color, target.guest);
@@ -385,6 +396,30 @@ export function titleAction(label, url) {
 function affiliationText(user) {
   const affiliation = profileAffiliation(user);
   return affiliation ? ` (affiliated with ${affiliation.slice("Affiliated with ".length)})` : "";
+}
+
+export function archiveText(resource, url) {
+  const target = safeLink(url);
+  if (!target) return "";
+  const page = new URL(target);
+  page.hostname = "x.com";
+  page.hash = "";
+  for (const param of [...page.searchParams.keys()]) {
+    if (!["post_id", "tweet_id", "user_id", "screen_name"].includes(param)) page.searchParams.delete(param);
+  }
+  const links = [
+    linkedText("Wayback Machine", "https://web.archive.org/web/*/" + page.href),
+    linkedText("Archive.is", "https://archive.is/" + page.href),
+    linkedText("Ghost Archive", "https://ghostarchive.org/search?term=" + encodeURIComponent(page.href)),
+  ];
+  return smallText("This " + resource + " is unavailable. You could try checking: " + links.join(" | "));
+}
+
+function postTombstone(tweet, url) {
+  const notice = postNotice(tweet);
+  if (tweet.notice?.kind === "private" || !url) return [notice];
+  const archived = textDisplay(archiveText("tweet", url));
+  return tweet.notice?.kind === "unavailable" || !tweet.notice ? [archived] : [notice, archived];
 }
 
 function postNotice(tweet) {
@@ -501,7 +536,9 @@ export function compactPost(tweet, {
   omitAccountLabelsFor,
 } = {}) {
   const shown = tweet?.retweeting ?? tweet;
-  if (shown?.__typename === "TweetTombstone") return postNotice(shown);
+  if (shown?.__typename === "TweetTombstone") {
+    return textDisplay(postTombstone(shown, postUrl(shown)).map(({content}) => content).join("\n"));
+  }
   const handle = tweetHandle(shown);
   const date = postTimestamp(shown, postUrl(shown));
   const username = handle ? " " + linkedText("@" + handle, "https://x.com/" + handle) : "";
@@ -521,6 +558,7 @@ export function compactPost(tweet, {
     smallText(replyContext(shown)), postNotice(shown)?.content,
     subtext ? smallText(body) : body,
     mediaLinks ? compactMedia(shown) : "",
+    postMediaUnavailable(shown) ? archiveText("media", postUrl(shown)) : "",
     metrics ? smallText(postMetrics(shown, true, metrics)) : "",
   ].filter(Boolean).join("\n");
   const image = thumbnail ? safeMediaUrl(postImage({...shown, quoting: null}, true)) : null;
@@ -576,7 +614,7 @@ export function articleComponents(article, fallbackUrl, spoiler = false) {
 function quotePreview(tweet) {
   const quoted = tweet?.quoting;
   if (!quoted) return [];
-  if (quoted.__typename === "TweetTombstone") return [postNotice(quoted)];
+  if (quoted.__typename === "TweetTombstone") return postTombstone(quoted, postUrl(quoted));
   const card = quoted.article?.title
     ? articleComponents(quoted.article, postUrl(quoted))
     : linkCard(quoted);
@@ -660,7 +698,9 @@ function fullPost(tweet, id, originalUrl, maxLength, mediaLimit) {
   const shown = tweet.retweeting ?? tweet;
   const url = postUrl(tweet, id) ?? safeLink(originalUrl);
   const repost = repostText(tweet);
-  if (shown.__typename === "TweetTombstone") return [repost && textDisplay(smallText(repost)), postNotice(shown)].filter(Boolean);
+  if (shown.__typename === "TweetTombstone") {
+    return [repost && textDisplay(smallText(repost)), ...postTombstone(shown, postUrl(shown) ?? url)].filter(Boolean);
+  }
   const spoiler = hasMediaWarning(shown);
   const card = shown.article?.title ? articleComponents(shown.article, postUrl(shown) ?? url, spoiler) : linkCard(shown);
   const ownMedia = postMediaUrls(shown, card).slice(0, mediaLimit);
@@ -669,6 +709,7 @@ function fullPost(tweet, id, originalUrl, maxLength, mediaLimit) {
     repost && textDisplay(smallText(repost)),
     section(postHeader(shown, maxLength, postUrl(shown) ?? url), safeMediaUrl(profileImage(shown.user))),
     mediaGallery(ownMedia, undefined, spoiler),
+    postMediaUnavailable(shown) && textDisplay(archiveText("media", postUrl(shown) ?? url)),
     postMediaTags(shown),
     ...quotePreview(shown),
     ...card,
@@ -679,7 +720,9 @@ function fullPost(tweet, id, originalUrl, maxLength, mediaLimit) {
 
 export function postComponentEmbed(tweet, id, originalUrl, color, conversation = {}, guest = false) {
   if (!tweet) return createPayload([textDisplay("This tweet is unavailable on twitter.")], [], color);
-  if (tweet.__typename === "TweetTombstone") return createPayload([postNotice(tweet)], [], color, originalUrl, guest);
+  if (tweet.__typename === "TweetTombstone") return createPayload(postTombstone(tweet, originalUrl), [], color, originalUrl, guest);
+  const shown = tweet.retweeting ?? tweet;
+  const unavailable = postMediaUnavailable(shown);
   if (!tweet.user && !tweet.id_str && !tweet.id && !tweet.created_at) {
     return createPayload(
       [textDisplay(smallText(formatPostText(tweet) || "This tweet is unavailable on twitter."))],
@@ -701,7 +744,7 @@ export function postComponentEmbed(tweet, id, originalUrl, color, conversation =
     const previous = ancestors.map(compact);
     const following = replies.map(compact).filter(Boolean);
     const build = (length) => serializePayload([
-      ...previous, ...fullPost(tweet, id, originalUrl, length, mediaLimit),
+      ...previous, ...fullPost(tweet, id, originalUrl, length, unavailable ? Math.max(1, mediaLimit) : mediaLimit),
       ...(following.length ? [separator(), ...following] : []),
     ], color, guest);
     let payload = build(maxLength);
@@ -738,7 +781,7 @@ export function postComponentEmbed(tweet, id, originalUrl, color, conversation =
       safeMediaUrl(profileImage((tweet.retweeting ?? tweet).user))),
     ...postDetails(tweet, postUrl(tweet, id) ?? safeLink(originalUrl)),
   ];
-  return serializePayload(main, color, guest) ?? createPayload(essential, [], color, originalUrl, guest);
+  return serializePayload(main, color, guest) ?? createPayload(unavailable ? main : essential, [], color, originalUrl, guest);
 }
 
 /*//////////////////////////////////////////////////////////////////////*/

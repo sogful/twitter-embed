@@ -751,7 +751,8 @@ async function postPage(target, currentUrl, env) {
   const {id} = target;
   const tweet = await fetchTweet(id, env);
   if (!tweet || !(tweet.id_str || tweet.id || tweet.text || tweet.full_text)) {
-    return previewResponse(missingPreview(), currentUrl, "https://x.com/i/web/status/" + id, target.guest);
+    const originalUrl = xEquivalentUrl(new URL(currentUrl));
+    return previewResponse(missingPreview(target, originalUrl), currentUrl, originalUrl, target.guest);
   }
 
   if (tweet.__typename === "TweetTombstone" || tweet.user?.protected) {
@@ -863,7 +864,7 @@ async function specializedPage(target, currentUrl, originalUrl, env) {
     }
   };
   const preview = await specializedPreview({...target, originalUrl}, {readQuery, readTweet, pageMetadata, readHistory, readProfile, readContact});
-  const fallback = preview ?? metadataPreview(await pageMetadata()) ?? unavailablePreview();
+  const fallback = preview ?? metadataPreview(await pageMetadata(), target, originalUrl) ?? unavailablePreview(target, originalUrl);
   return previewResponse(fallback, currentUrl, originalUrl, target.guest);
 }
 
@@ -962,8 +963,9 @@ export async function handleRequest(request, env = {}) {
     if (!(error instanceof UpstreamError)) {
       console.error("Failed to build an twitter embed preview:", error);
     }
-    const response = error instanceof UpstreamError && error.status === 404
-      ? previewResponse(missingPreview(), url.href, xEquivalentUrl(url), target.guest)
+    const originalUrl = xEquivalentUrl(url);
+    const response = error instanceof UpstreamError && [404, 410].includes(error.status)
+      ? previewResponse(missingPreview(target, originalUrl), url.href, originalUrl, target.guest)
       : errorResponse(error);
     return request.method === "HEAD" ? new Response(null, response) : response;
   }

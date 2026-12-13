@@ -21,7 +21,7 @@ function formatProfileCount(value) {
     : null;
 }
 
-function profileStats(user, component, compactStats) {
+function profileStats(user, component) {
   const stats = user?.stats ?? {};
   const following = user?.friends_count ?? stats.following;
   const followers = user?.followers_count ?? stats.followers?.count;
@@ -33,11 +33,11 @@ function profileStats(user, component, compactStats) {
   const username = user?.screen_name ?? user?.username;
   const profile = component && /^[A-Za-z0-9_]{1,15}$/.test(username ?? "") ? "https://x.com/" + username : null;
   if (formattedFollowing !== null) {
-    values.push(profile ? `**${linkedText(formattedFollowing, profile + "/following")}** ${compactStats ? "Following" : linkedText("Following", profile + "/following")}`
+    values.push(profile ? `**${linkedText(formattedFollowing + " Following", profile + "/following")}**`
       : `**${formattedFollowing}** Following`);
   }
   if (formattedFollowers !== null) {
-    values.push(profile ? `**${linkedText(formattedFollowers, profile + "/followers")}** ${compactStats ? "Followers" : linkedText("Followers", profile + "/followers")}`
+    values.push(profile ? `**${linkedText(formattedFollowers + " Followers", profile + "/followers")}**`
       : `**${formattedFollowers}** Followers`);
   }
   if (!component && formattedPosts !== null) values.push(`**${formattedPosts}** Tweets`);
@@ -113,7 +113,7 @@ function xProfileHandle(value) {
 
 /*//////////////////////////////////////////////////////////////////////*/
 
-export function profileDetails(user, {component = false, compactStats = false} = {}) {
+export function profileDetails(user, {component = false} = {}) {
   if (!user) return "";
   const lines = [];
   const descriptionEntities =
@@ -149,7 +149,7 @@ export function profileDetails(user, {component = false, compactStats = false} =
 
   lines.push(...metadata.map((line) => component
     ? limitNewlines(line).split("\n").map((part) => part.trim() ? "-# " + part : "").join("\n") : line));
-  const stats = profileStats(user, component, compactStats);
+  const stats = profileStats(user, component);
   if (stats.length) lines.push(stats.join(component ? "    " : " · "));
   return lines.join("\n");
 }

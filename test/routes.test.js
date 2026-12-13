@@ -618,8 +618,8 @@ test("profile embeds group badges, automation, and available spotlight sections"
   assert.match(text, /<:professional:1486106054994558976> Maid & Butler Service/);
   assert.match(text, /\[Joined September 2022\]\(https:\/\/x\.com\/alice\/about\)/);
   assert.doesNotMatch(text, /<:viewmore:|\[About\]/);
-  assert.match(text, /\*\*\[4,856\]\(https:\/\/x\.com\/alice\/following\)\*\* \[Following\]\(https:\/\/x\.com\/alice\/following\)/);
-  assert.match(text, /\*\*\[2,658\]\(https:\/\/x\.com\/alice\/followers\)\*\* \[Followers\]\(https:\/\/x\.com\/alice\/followers\)/);
+  assert.match(text, /\*\*\[4,856 Following\]\(https:\/\/x\.com\/alice\/following\)\*\*/);
+  assert.match(text, /\*\*\[2,658 Followers\]\(https:\/\/x\.com\/alice\/followers\)\*\*/);
   assert.match(text, /\*\*Location\*\*/);
   assert.match(text, /Hello Street Cats/);
   assert.ok(
@@ -740,7 +740,7 @@ test("profile requests fall back to FxTwitter when timeline syndication is rate-
     assert.match(text, /NASA/);
     assert.match(text, /<:government:/);
     assert.match(text, /Pale Blue Dot/);
-    assert.match(text, /\*\*\[92,000,000\]\(https:\/\/x\.com\/NASA\/followers\)\*\*/);
+    assert.match(text, /\*\*\[92,000,000 Followers\]\(https:\/\/x\.com\/NASA\/followers\)\*\*/);
     assert.match(body, /nasa\.gov/);
   } finally {
     globalThis.fetch = originalFetch;
@@ -790,8 +790,8 @@ test("profile requests use X page metadata when timeline syndication is rate-lim
     assert.match(text, /Science & discovery/);
     assert.match(text, /Location & spotlight/);
     assert.match(text, /\[Joined September 2022\]\(https:\/\/x\.com\/NASA\/about\)/);
-    assert.match(text, /\*\*\[4,856\]\(https:\/\/x\.com\/NASA\/following\)\*\*/);
-    assert.match(text, /\*\*\[2,658\]\(https:\/\/x\.com\/NASA\/followers\)\*\*/);
+    assert.match(text, /\*\*\[4,856 Following\]\(https:\/\/x\.com\/NASA\/following\)\*\*/);
+    assert.match(text, /\*\*\[2,658 Followers\]\(https:\/\/x\.com\/NASA\/followers\)\*\*/);
     assert.doesNotMatch(text, /\*\*17,714\*\* Tweets/);
     assert.match(body, /\*\*17,714\*\* Tweets/);
   } finally {
@@ -884,6 +884,27 @@ test("dmca media uses twitter's placeholder instead of the original attachment",
   assert.match(payload, /static\/dmca\/dmca-med\.jpg/);
   assert.match(payload, /static\/dmca\/video-preview-img\.png/);
   assert.doesNotMatch(payload, /removed\.(?:jpg|mp4)/);
+  assert.match(payload, /This media is unavailable/);
+});
+
+test("deleted tweet media retains its attachment followed by archive links for the tweet", () => {
+  const url = "https://pbs.twimg.com/media/deleted.jpg";
+  const tweet = normalizeTweet({
+    rest_id: "123",
+    core: {user_results: {result: {rest_id: "1", core: {screen_name: "alice", name: "Alice"}}}},
+    legacy: {full_text: "Tweet", extended_entities: {media: [
+      {type: "photo", media_url_https: url, ext_media_availability: {status: "Unavailable", reason: "Deleted"}},
+    ]}},
+  });
+  const page = "https://x.com/alice/status/123";
+  const {component} = JSON.parse(postComponentEmbed(tweet, "123", page));
+  const gallery = component.components.findIndex(({type}) => type === 12);
+  assert.equal(component.components[gallery].items[0].media.url, url);
+  assert.equal(component.components[gallery + 1].content,
+    "-# This media is unavailable. You could try checking: " +
+    "[Wayback Machine](https://web.archive.org/web/*/" + page + ") | " +
+    "[Archive.is](https://archive.is/" + page + ") | " +
+    "[Ghost Archive](https://ghostarchive.org/search?term=" + encodeURIComponent(page) + ")");
 });
 
 test("commentary and fan account labels stay distinct in post previews", () => {
@@ -947,6 +968,29 @@ test("about requests can use public profile details when the about query is unav
   const response = await handleRequest(discordRequest("https://x.com.coolsite.cv/froh/about"));
   const component = getComponentEmbed(await response.text());
   assert.match(component.components[0].content, /About @Froh\n<:joindate:\d+> Date joined\n-# April 2009$/);
+});
+
+test("unavailable resources get archive links and unknown missing pages get search", async (context) => {
+  context.mock.method(globalThis, "fetch", async () => new Response("", {status: 404}));
+  for (const [path, resource] of [
+    ["/missingaccount", "account"],
+    ["/missingaccount/status/123", "tweet"],
+    ["/i/lists/123", "list"],
+    ["/i/communities/123", "community"],
+    ["/i/article/123", "article"],
+  ]) {
+    const response = await handleRequest(discordRequest("https://x.com.coolsite.cv" + path + "?test"));
+    assert.equal(response.status, 200);
+    const {components} = getComponentEmbed(await response.text());
+    assert.equal(components.length, 1);
+    assert.ok(components[0].content.startsWith("-# This " + resource + " is unavailable."));
+    assert.ok(components[0].content.includes("https://archive.is/https://x.com" + path + ")"));
+  }
+
+  const response = await handleRequest(discordRequest("https://x.com.coolsite.cv/settings/missing"));
+  const {components} = getComponentEmbed(await response.text());
+  assert.match(components[0].content, /^-# Hmm[.]{3}this page doesn.t exist/);
+  assert.equal(components[1].components[0].label, "Search");
 });
 
 test("generic X metadata gets the temporary failure preview", async (context) => {

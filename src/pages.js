@@ -2,6 +2,7 @@ import routes from "../assets/routes.json" with {type: "json"};
 import {fillCommunityNames} from "./communities.js";
 import {
   actionRow,
+  archiveText,
   articleComponents,
   compactPost,
   limitedText,
@@ -58,7 +59,22 @@ function pageheading(depth, title, description, action = "") {
   return textDisplay(["#".repeat(depth) + " " + markdownLabel(title) + action, description].filter(Boolean).join("\n"));
 }
 
-export function missingPreview() {
+export function missingPreview(target, originalUrl) {
+  const resource = {
+    profile: "account",
+    "about-user": "account",
+    "user-list": target?.id ? "tweet" : "list",
+    post: "tweet",
+    list: "list",
+    community: "community",
+    article: "article",
+    "chat-invite": "chat invite",
+  }[target?.type];
+  if (resource && originalUrl) {
+    const title = resource[0].toUpperCase() + resource.slice(1) + " unavailable";
+    const description = "This " + resource + " is unavailable.";
+    return {...preview(title, description, null, [textDisplay(archiveText(resource, originalUrl))]), status: 404};
+  }
   const description = "Hmm...this page doesn’t exist. Try searching for something else.";
   return {
     ...preview("Page not found", description, null, [
@@ -69,15 +85,16 @@ export function missingPreview() {
   };
 }
 
-export function unavailablePreview() {
+export function unavailablePreview(target, originalUrl) {
+  if (target && target.type !== "page") return missingPreview(target, originalUrl);
   const description = "Couldn't load this embed. This might be a temporary issue so try appending a url parameter like ``?test`` to refresh it.";
   return preview("Oops!", description, null, [textDisplay("**Oops!**\n-# " + description)]);
 }
 
-export function metadataPreview(metadata) {
+export function metadataPreview(metadata, target, originalUrl) {
   const title = value(metadata?.title);
   if (metadata?.status === 404 || metadata?.status === 410 || /^(?:Page not found|This page doesn[’']t exist)(?:[.!]|\s*(?:[\/|]\s*X)?$)/i.test(title)) {
-    return missingPreview();
+    return missingPreview(target, originalUrl);
   }
   const description = typeof metadata?.description === "string" ? metadata.description : "";
   if (!title || !description.trim() || /^X(?:\s+-\s+The Everything App)?(?:\s*[/|]\s*X)?$/i.test(title)) return null;
@@ -95,7 +112,7 @@ function flaggedpage(type) {
 
 async function chatpreview(target, pageMetadata) {
   const data = await pageMetadata();
-  if (data?.status === 404 || data?.status === 410) return missingPreview();
+  if (data?.status === 404 || data?.status === 410) return missingPreview(target, target.originalUrl);
 
   const title = value(data?.groupName) ||
     value(data?.title).replace(/\s*(?:\/|\||on)\s*X$/i, "").trim();
@@ -417,7 +434,7 @@ export async function specializedPreview(target, {readQuery, readTweet, pageMeta
     case "chat-invite":
       return chatpreview(target, pageMetadata);
     default:
-      return metadataPreview(await pageMetadata());
+      return metadataPreview(await pageMetadata(), target, target.originalUrl);
   }
 }
 
