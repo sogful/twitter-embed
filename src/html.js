@@ -22,7 +22,7 @@ export function pageHtml({
     : "";
   const tags = [
     ["property", "og:type", "website"],
-    ["property", "og:site_name", "X"],
+    ["property", "og:site_name", "twitter"],
     ["property", "og:title", safeTitle],
     ["property", "og:description", safeDescription],
     ["property", "og:url", currentUrl],
@@ -61,7 +61,7 @@ export function pageHtml({
     <main>
       <h1>${escapeHtml(safeTitle)}</h1>
       <p>${bodyDescription}${more}</p>
-      <p><a href="${escapeHtml(originalUrl)}" rel="noopener noreferrer">Open on X</a></p>
+      <p><a href="${escapeHtml(originalUrl)}" rel="noopener noreferrer">Open on twitter</a></p>
     </main>
   </body>
 </html>`;
@@ -105,7 +105,7 @@ export function errorResponse(error) {
   const message =
     error instanceof UpstreamError
       ? error.message
-      : "The X syndication service could not provide this preview.";
+      : "The twitter syndication service could not provide this preview.";
   const headers = {
     "Content-Type": "text/plain; charset=utf-8",
     "Cache-Control": "no-store",

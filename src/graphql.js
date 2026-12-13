@@ -34,8 +34,8 @@ export function resetSessionRotation() {
 
 export async function graphql(sessions, name, variables, { timeoutMs = 3_500 } = {}) {
   const query = X_QUERIES[name];
-  if (!query) throw new Error(`Unknown X query ${name}`);
-  if (!sessions?.length) throw new Error("No X sessions configured");
+  if (!query) throw new Error(`Unknown twitter query ${name}`);
+  if (!sessions?.length) throw new Error("No twitter sessions configured");
 
   const url = new URL(`${GRAPHQL_BASE}/${query.id}/${name}`);
   const providers = Object.fromEntries((query.providers ?? []).map((provider) =>
@@ -79,12 +79,12 @@ export async function graphql(sessions, name, variables, { timeoutMs = 3_500 } =
       const authFailed = response.status === 401 || response.status === 403 || errorCode === 32 || errorCode === 353;
       if (response.status === 429 || authFailed) {
         cool(session, response.status);
-        lastError = new Error(`X session ${session.label} returned HTTP ${response.status}`);
+        lastError = new Error(`twitter session ${session.label} returned HTTP ${response.status}`);
         lastError.status = response.status;
         continue;
       }
       if (!response.ok || !json?.data) {
-        lastError = new Error(`X ${name} returned HTTP ${response.status}`);
+        lastError = new Error(`twitter ${name} returned HTTP ${response.status}`);
         lastError.status = response.status;
         continue;
       }
@@ -94,5 +94,5 @@ export async function graphql(sessions, name, variables, { timeoutMs = 3_500 } =
     }
   }
 
-  throw lastError ?? new Error(`X ${name} failed`);
+  throw lastError ?? new Error(`twitter ${name} failed`);
 }

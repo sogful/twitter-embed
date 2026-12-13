@@ -1,4 +1,6 @@
 import {
+  cleanLocation,
+  limitNewlines,
   EMOJI,
   formatDate,
   formatPostText,
@@ -31,11 +33,11 @@ function profileStats(user, component) {
   const username = user?.screen_name ?? user?.username;
   const profile = component && /^[A-Za-z0-9_]{1,15}$/.test(username ?? "") ? "https://x.com/" + username : null;
   if (formattedFollowing !== null) {
-    values.push(profile ? linkedText(formattedFollowing + " Following", profile + "/following")
+    values.push(profile ? `**${linkedText(formattedFollowing, profile + "/following")}** ${linkedText("Following", profile + "/following")}`
       : `**${formattedFollowing}** Following`);
   }
   if (formattedFollowers !== null) {
-    values.push(profile ? linkedText(formattedFollowers + " Followers", profile + "/followers")
+    values.push(profile ? `**${linkedText(formattedFollowers, profile + "/followers")}** ${linkedText("Followers", profile + "/followers")}`
       : `**${formattedFollowers}** Followers`);
   }
   if (!component && formattedPosts !== null) values.push(`**${formattedPosts}** Posts`);
@@ -126,7 +128,8 @@ export function profileDetails(user, {component = false} = {}) {
   if (user.professional?.categories?.length) {
     metadata.push(`${EMOJI.professional} ${user.professional.categories.join(", ")}`);
   }
-  if (hasValue(user.location)) metadata.push(`${EMOJI.location} ${String(user.location).trim()}`);
+  const location = cleanLocation(user.location);
+  if (location) metadata.push(`${EMOJI.location} ${location}`);
 
   const locked = user.suspension_notice ?? user.locked_notice ?? user.warning;
   if (typeof locked === "string" && locked.trim()) metadata.push(...locked.trim().split("\n"));
@@ -144,7 +147,8 @@ export function profileDetails(user, {component = false} = {}) {
     if (user.about?.identityVerified) metadata.push("Identity verified");
   }
 
-  lines.push(...metadata.map((line) => component ? `-# ${line}` : line));
+  lines.push(...metadata.map((line) => component
+    ? limitNewlines(line).split("\n").map((part) => part.trim() ? "-# " + part : "").join("\n") : line));
   const stats = profileStats(user, component);
   if (stats.length) lines.push(stats.join(component ? "    " : " · "));
   return lines.join("\n");
@@ -209,7 +213,7 @@ export function profileDescription(user, tweets = []) {
 }
 
 export function profileTitle(user, username, userId) {
-  const name = user?.name ?? (username ? `@${username}` : userId ? `X user ${userId}` : "X profile");
+  const name = user?.name ?? (username ? `@${username}` : userId ? `twitter user ${userId}` : "twitter profile");
   const handle = user?.screen_name ?? username;
   return handle ? `${name} (@${handle})` : name;
 }

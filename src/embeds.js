@@ -1,5 +1,6 @@
 import {
   EMOJI,
+  cleanLocation,
   dmcaPlaceholder,
   formatCount,
   formatDate,
@@ -179,10 +180,9 @@ function profileSpotlights(profile) {
   if (location && typeof location === "object") {
     const lines = ["**Location**"];
     const url = safeLink(location.url ?? location.website);
-    const address =
-      typeof location.address === "string" ? location.address.trim() : "";
+    const address = typeof location.address === "string" ? cleanLocation(location.address) : "";
     if (url) lines.push(`-# ${url}`);
-    if (address) lines.push(address);
+    if (address) lines.push(smallText(address));
     const status = typeof location.status === "string" ? location.status.trim() : "";
     const hours = typeof location.hours === "string" ? location.hours.trim() : "";
     if (status || hours) {
@@ -267,7 +267,7 @@ export function createPayload(required, optional = [], color, originalUrl, guest
     longest.display.content = limitedText(longest.original, longest.limit, originalUrl);
     serialized = serializePayload(components, color, guest);
   }
-  return serialized ?? serializePayload([textDisplay("X preview")], color);
+  return serialized ?? serializePayload([textDisplay("twitter preview")], color);
 }
 
 /*//////////////////////////////////////////////////////////////////////*/
@@ -283,7 +283,7 @@ function profileHeader(user, target) {
   const username = user?.screen_name ?? user?.username ?? target.username;
   const userId = target.userId;
   const profileUrl = accountUrl(user, target);
-  const name = user?.name ?? (username ? `@${username}` : userId ? `X user ${userId}` : "X profile");
+  const name = user?.name ?? (username ? `@${username}` : userId ? `twitter user ${userId}` : "twitter profile");
   const profileBadgeOrder = [
     EMOJI.verified,
     EMOJI.government,
@@ -331,7 +331,7 @@ export function profileComponentEmbed(profile, target, color) {
   const posts = profile?.tweets ?? [];
   let thread = [];
   for (const options of [
-    {mediaLinks: true}, {maxLength: 100}, {maxLength: 70, thumbnail: false},
+    {mediaLinks: true}, {maxLength: 100}, {maxLength: 70}, {maxLength: 70, metrics: "views-and-bookmarks"},
   ]) {
     const previews = profilePostComponents(posts, options);
     thread = previews.length ? [[separator(), previews[0]], ...previews.slice(1)] : [];
@@ -357,7 +357,7 @@ function tweetHandle(tweet) {
 function postAuthor(tweet) {
   const badges = userBadges(tweet?.user)
     .filter((badge) => badge !== EMOJI.automated && badge !== EMOJI.professional && badge !== EMOJI.parody);
-  const name = tweet?.user?.name ?? (tweetHandle(tweet) ? `@${tweetHandle(tweet)}` : "X post");
+  const name = tweet?.user?.name ?? (tweetHandle(tweet) ? `@${tweetHandle(tweet)}` : "twitter post");
   return `**${[markdownLabel(name), ...badges].join(" ")}**`;
 }
 
@@ -397,7 +397,7 @@ function postNotice(tweet) {
 function repostText(tweet) {
   if (tweet.retweeting && tweet.user?.name) return `${EMOJI.retweets} ${markdownLabel(tweet.user.name)} reposted`;
   const handle = tweet.manual_retweet;
-  return handle ? `${EMOJI.retweets} ${linkedText("@" + handle, "https://x.com/" + handle)} reposted by ${markdownLabel(tweet.user?.name ?? tweetHandle(tweet) ?? "X user")}` : "";
+  return handle ? `${EMOJI.retweets} ${linkedText("@" + handle, "https://x.com/" + handle)} reposted by ${markdownLabel(tweet.user?.name ?? tweetHandle(tweet) ?? "twitter user")}` : "";
 }
 
 function replyContext(tweet) {
@@ -670,11 +670,11 @@ function fullPost(tweet, id, originalUrl, maxLength, mediaLimit) {
 }
 
 export function postComponentEmbed(tweet, id, originalUrl, color, conversation = {}, guest = false) {
-  if (!tweet) return createPayload([textDisplay("This post is unavailable on X.")], [], color);
+  if (!tweet) return createPayload([textDisplay("This post is unavailable on twitter.")], [], color);
   if (tweet.__typename === "TweetTombstone") return createPayload([postNotice(tweet)], [], color, originalUrl, guest);
   if (!tweet.user && !tweet.id_str && !tweet.id && !tweet.created_at) {
     return createPayload(
-      [textDisplay(smallText(formatPostText(tweet) || "This post is unavailable on X."))],
+      [textDisplay(smallText(formatPostText(tweet) || "This post is unavailable on twitter."))],
       [actionRow([linkButton("View post", originalUrl)])],
       color,
       originalUrl,
@@ -741,12 +741,12 @@ export function intentComponentEmbed(target) {
     retweet: "Repost",
     like: "Like a post",
     follow: "Follow an account",
-    user: "View an X profile",
+    user: "View an twitter profile",
   };
-  const label = labels[target.action] ?? "Continue on X";
+  const label = labels[target.action] ?? "Continue on twitter";
   const description = target.text ? `\n${neutralizeMentions(target.text)}` : "";
   return createPayload(
-    [textDisplay(`## ${label}${titleAction("Open on X", target.originalUrl)}${description}`)],
+    [textDisplay(`## ${label}${titleAction("Open on twitter", target.originalUrl)}${description}`)],
     [],
     null,
     target.originalUrl,

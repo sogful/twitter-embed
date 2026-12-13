@@ -172,7 +172,7 @@ test("component payloads stay within Discord limits and escape script-closing te
     }),
   ).component;
   assert.equal(intent.type, 17);
-  assert.equal(intent.components[0].content, "## Write a post [[Open on X]](https://x.com/intent/tweet)");
+  assert.equal(intent.components[0].content, "## Write a post [[Open on twitter]](https://x.com/intent/tweet)");
 });
 
 test("profile syndication data parses the account matching the timeline header", () => {
@@ -417,9 +417,37 @@ test("profile text and spotlight addresses preserve at most two line breaks", ()
   const lines = component.components.flatMap(item => item.components ?? [item])
     .filter(item => item.type === 10).map(item => item.content).join("\n");
   assert.match(lines, /first\n\nsecond/);
-  assert.match(lines, /here\n\nthere/);
-  assert.match(lines, /floor one\n\nfloor two/);
+  assert.match(lines, /here\n\n-# there/);
+  assert.match(lines, /-# floor one\n\n-# floor two/);
   assert.doesNotMatch(lines, /\n{3}|\r/);
+});
+
+test("profile layouts keep media thumbnails when the full post metrics exceed the budget", () => {
+  const user = {screen_name: "alice", location: "𝅙\r\r\rHere\u2028There\r\r𝅙", description: "Bio ".repeat(185)};
+  const tweets = ["123", "456"].map((id, index) => ({
+    id_str: id, user, pinned: index === 0, text: "Post text ".repeat(40),
+    photos: [{url: "https://pbs.twimg.com/media/" + id + ".jpg"}],
+    reply_count: 10, retweet_count: 11, favorite_count: 12, bookmark_count: 13, view_count: 14,
+  }));
+  const {component} = JSON.parse(profileComponentEmbed({user, tweets}, {username: "alice"}));
+  assert.equal(component.components.filter((item) => item.type === 9 && item.accessory?.media.url.includes("/media/")).length, 2);
+  const text = component.components.flatMap((item) => item.components ?? [item]).map((item) => item.content).join("\n");
+  assert.match(text, /Here\n-# There/);
+  assert.doesNotMatch(text, /𝅙/);
+});
+
+test("premium rich text uses twitter's character ranges and keeps raw markdown literal", () => {
+  const text = "🌞 bold italic *raw*";
+  const tweet = normalizeTweet({
+    rest_id: "123",
+    note_tweet: {note_tweet_results: {result: {text, richtext: {richtext_tags: [
+      {from_index: 2, to_index: 6, richtext_types: ["Bold"]},
+      {from_index: 7, to_index: 13, richtext_types: ["Italic"]},
+    ]}}}},
+  });
+  const payload = postComponentEmbed(tweet, "123", "https://x.com/i/web/status/123");
+  const {component} = JSON.parse(payload);
+  assert.match(component.components[0].content, /🌞 \*\*bold\*\* \*italic\* \\\*raw\\\*/);
 });
 
 test("link card previews put the gallery before the domain and linked title", () => {
@@ -556,7 +584,8 @@ test("profile embeds group badges, automation, and available spotlight sections"
   assert.match(text, /<:professional:1486106054994558976> Maid & Butler Service/);
   assert.match(text, /\[Joined September 2022\]\(https:\/\/x\.com\/alice\/about\)/);
   assert.doesNotMatch(text, /<:viewmore:|\[About\]/);
-  assert.match(text, /\[4,856 Following\]\(https:\/\/x\.com\/alice\/following\)\s+\[2,658 Followers\]\(https:\/\/x\.com\/alice\/followers\)/);
+  assert.match(text, /\*\*\[4,856\]\(https:\/\/x\.com\/alice\/following\)\*\* \[Following\]\(https:\/\/x\.com\/alice\/following\)/);
+  assert.match(text, /\*\*\[2,658\]\(https:\/\/x\.com\/alice\/followers\)\*\* \[Followers\]\(https:\/\/x\.com\/alice\/followers\)/);
   assert.match(text, /\*\*Location\*\*/);
   assert.match(text, /Hello Street Cats/);
   assert.ok(
@@ -677,7 +706,7 @@ test("profile requests fall back to FxTwitter when timeline syndication is rate-
     assert.match(text, /NASA/);
     assert.match(text, /<:government:/);
     assert.match(text, /Pale Blue Dot/);
-    assert.match(text, /\[92,000,000 Followers\]\(https:\/\/x\.com\/NASA\/followers\)/);
+    assert.match(text, /\*\*\[92,000,000\]\(https:\/\/x\.com\/NASA\/followers\)\*\*/);
     assert.match(body, /nasa\.gov/);
   } finally {
     globalThis.fetch = originalFetch;
@@ -727,8 +756,8 @@ test("profile requests use X page metadata when timeline syndication is rate-lim
     assert.match(text, /Science & discovery/);
     assert.match(text, /Location & spotlight/);
     assert.match(text, /\[Joined September 2022\]\(https:\/\/x\.com\/NASA\/about\)/);
-    assert.match(text, /\[4,856 Following\]\(https:\/\/x\.com\/NASA\/following\)/);
-    assert.match(text, /\[2,658 Followers\]\(https:\/\/x\.com\/NASA\/followers\)/);
+    assert.match(text, /\*\*\[4,856\]\(https:\/\/x\.com\/NASA\/following\)\*\*/);
+    assert.match(text, /\*\*\[2,658\]\(https:\/\/x\.com\/NASA\/followers\)\*\*/);
     assert.doesNotMatch(text, /\*\*17,714\*\* Posts/);
     assert.match(body, /\*\*17,714\*\* Posts/);
   } finally {

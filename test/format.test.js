@@ -109,7 +109,7 @@ test("profile descriptions omit absent details and keep available profile data",
 });
 
 test("profile titles and images safely handle missing and present fields", () => {
-  assert.equal(profileTitle(null, null, "123"), "X user 123");
+  assert.equal(profileTitle(null, null, "123"), "twitter user 123");
   assert.equal(profileImage({ profile_image_url_https: "https://pbs.twimg.com/profile_images/123/avatar_normal.jpg" }),
     "https://pbs.twimg.com/profile_images/123/avatar_400x400.jpg");
   assert.equal(profileImage({ profile_image_url_https: "https://example.com/avatar.png" }), null);

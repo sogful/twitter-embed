@@ -316,6 +316,7 @@ export function normalizeTweet(tweet, fallbackId) {
     id,
     text,
     full_text: text,
+    richtext_tags: note?.richtext?.richtext_tags,
     resolved_links: note?.resolved_links ?? legacy.resolved_links ?? tweet.resolved_links,
     created_at: legacy.created_at ?? details.created_at_ms,
     reply_count: legacy.reply_count ?? counts.reply_count,

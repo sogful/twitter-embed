@@ -13,7 +13,7 @@ import {
   textDisplay,
   titleAction,
 } from "./embeds.js";
-import {EMOJI, formatCount, formatDate, formatTextWithEntities, hasMediaWarning, linkedText, literalMarkdown, userBadges} from "./format.js";
+import {EMOJI, cleanLocation, formatCount, formatDate, formatTextWithEntities, hasMediaWarning, linkedText, literalMarkdown, userBadges} from "./format.js";
 import {normalizeAbout, normalizeArticle, normalizeSpotlights, normalizeUser, timelineTweets} from "./normalize.js";
 import {profileImage} from "./profile.js";
 
@@ -105,7 +105,7 @@ async function chatpreview(target, pageMetadata) {
   const inviter = value(data?.inviter);
   const description = inviter
     ? `${inviter} has invited you to join ${name}`
-    : value(data?.description) || value(data?.welcomeMessage) || "Join the group chat on X.";
+    : value(data?.description) || value(data?.welcomeMessage) || "Join the group chat on twitter.";
   const lines = [
     `## ${EMOJI.joinchat} ` + markdownLabel(name) + titleAction("Join Chat", target.originalUrl),
     members !== null && `-# ${members} ${members === "1" ? "member" : "members"}`,
@@ -154,7 +154,7 @@ async function aboutpreview(target, readQuery, readHistory, readProfile, readCon
   const created = publishedDate || (profile?.created_at_precision === "month"
     ? formatDate(profile.created_at, {month: "long", year: "numeric"})
     : date(profile?.created_at, true));
-  const location = !about?.basedIn && profile?.location;
+  const location = !about?.basedIn && cleanLocation(profile?.location);
   const changed = date(result?.about_profile?.username_changes?.last_changed_at_msec, true);
   const changes = about?.usernameChanges;
   const lines = [
@@ -272,7 +272,7 @@ function communityabout(community) {
     jointext && "-# " + jointext,
     (created || creator) && `-# ${EMOJI.joinDate} Created${created ? " " + created : ""}${creator ? ` by [**@${creator}**](https://x.com/${creator})` : ""}`,
     rules.length && "### Rules",
-    rules.length && "These are set and enforced by Community admins and are in addition to [X’s rules](https://help.x.com/rules-and-policies/twitter-rules).",
+    rules.length && "These are set and enforced by Community admins and are in addition to [twitter’s rules](https://help.x.com/rules-and-policies/twitter-rules).",
     ...rules,
   ].filter(Boolean).join("\n");
 }

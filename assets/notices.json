@@ -6,7 +6,7 @@
   },
   "rules": {
     "kind": "rules",
-    "text": "This post violated the X Rules.",
+    "text": "This post violated the twitter rules.",
     "url": "https://help.x.com/rules-and-policies/enforcement-options"
   },
   "deleted": {
@@ -16,7 +16,7 @@
   },
   "public-interest": {
     "kind": "public-interest",
-    "text": "This Post violated the X Rules. However, X has determined that it may be in the public’s interest for the Post to remain accessible.",
+    "text": "This Post violated the twitter rules. However, twitter has determined that it may be in the public’s interest for the Post to remain accessible.",
     "url": "https://help.x.com/rules-and-policies/public-interest"
   },
   "unavailable": {

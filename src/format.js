@@ -1,6 +1,6 @@
-import emotes from "../assets/emotes.json" with {type: "json"};
+import emojis from "../assets/emojis.json" with {type: "json"};
 
-export const EMOJI = Object.freeze(emotes);
+export const EMOJI = Object.freeze(emojis);
 
 const hasValue = (value) => value !== undefined && value !== null && value !== "";
 
@@ -39,6 +39,12 @@ export function linkedText(text, url) {
 
 export function limitNewlines(value) {
   return String(value ?? "").replace(/\r\n?/g, "\n").replace(/\n(?:[^\S\n]*\n){2,}/g, "\n\n");
+}
+
+export function cleanLocation(value) {
+  const text = String(value ?? "").replace(/\r\n?|[\u0085\u2028\u2029]/g, "\n")
+    .replace(/^[\t \u00a0\u2000-\u200f\u2060\u2800\u3164\ufeff\u{1d159}]+$/gmu, "");
+  return limitNewlines(text).trim();
 }
 
 /*//////////////////////////////////////////////////////////////////////*/
@@ -97,9 +103,30 @@ function formatPlainText(text, hidden, resolved, literal) {
   return formatted + (literal ? literalMarkdown(rest) : rest);
 }
 
-export function formatTextWithEntities(value, entities, resolved = {}, literal = false) {
+export function formatTextWithEntities(value, entities, resolved = {}, literal = false, richtext = []) {
   const text = String(value ?? "");
   const characters = Array.from(text);
+  const offsets = [0];
+  if (richtext.length) for (const character of characters) offsets.push(offsets.at(-1) + character.length);
+  const styles = richtext.flatMap((tag) => {
+    const start = offsets[Math.max(0, tag?.from_index)];
+    const end = offsets[Math.min(characters.length, tag?.to_index)];
+    const types = Array.isArray(tag?.richtext_types) ? tag.richtext_types : [];
+    return end > start && (types.includes("Bold") || types.includes("Italic")) ? [{start, end, types}] : [];
+  });
+  const segment = (start, end) => {
+    if (!styles.length) return formatPlainText(text.slice(start, end), hidden, resolved, literal);
+    const cuts = [...new Set([start, end, ...styles.flatMap((style) => [style.start, style.end])
+      .filter((offset) => offset > start && offset < end)])].sort((a, b) => a - b);
+    return cuts.slice(1).map((right, index) => {
+      const left = cuts[index];
+      const types = styles.filter((style) => style.start <= left && style.end >= right).flatMap((style) => style.types);
+      const marker = (types.includes("Bold") ? "**" : "") + (types.includes("Italic") ? "*" : "");
+      const value = formatPlainText(text.slice(left, right), hidden, resolved, literal);
+      return marker ? value.replace(/[^\r\n]+/g, (line) =>
+        line.replace(/^(\s*)(\S(?:.*\S)?)(\s*)$/, "$1" + marker + "$2" + marker + "$3")) : value;
+    }).join("");
+  };
   const hidden = new Set(entityList(entities, "media").map((item) => item.url));
   const replacements = [];
 
@@ -122,11 +149,11 @@ export function formatTextWithEntities(value, entities, resolved = {}, literal =
   for (const replacement of replacements.sort((left, right) => left.start - right.start)) {
     if (replacement.start < position || replacement.end <= replacement.start ||
       replacement.end > text.length) continue;
-    formatted += formatPlainText(text.slice(position, replacement.start), hidden, resolved, literal);
+    formatted += segment(position, replacement.start);
     formatted += replacement.value;
     position = replacement.end;
   }
-  return limitNewlines(formatted + formatPlainText(text.slice(position), hidden, resolved, literal)).trim();
+  return limitNewlines(formatted + segment(position, text.length)).trim();
 }
 
 export function formatPostText(tweet) {
@@ -160,6 +187,9 @@ export function formatPostText(tweet) {
       : {...entity, from_index: entity.from_index - offset, to_index: entity.to_index - offset}) : urls, media},
     resolved,
     true,
+    Array.isArray(tweet?.richtext_tags) ? tweet.richtext_tags.map((tag) => ({
+      ...tag, from_index: tag?.from_index - offset, to_index: tag?.to_index - offset,
+    })) : [],
   );
 }
 
@@ -315,7 +345,7 @@ export function postDescription(tweet) {
     typeof postId === "string" && /^\d{1,30}$/.test(postId)
       ? `https://x.com/${username && /^[A-Za-z0-9_]{1,15}$/.test(username) ? username : "i/web"}/status/${postId}`
       : null;
-  const name = user?.name ?? (username ? `@${username}` : "X post");
+  const name = user?.name ?? (username ? `@${username}` : "twitter post");
   const badges = userBadges(user);
   const created = formatDate(tweet?.created_at, {
     month: "short",

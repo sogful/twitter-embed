@@ -84,7 +84,7 @@ async function fetchFromX(url, {
   maxBytes,
   cacheTtl,
   timeoutMs = 4_000,
-  serviceName = "X syndication",
+  serviceName = "twitter syndication",
 }) {
   const response = await fetch(url, {
     headers: {
@@ -143,7 +143,7 @@ async function fetchTweet(id, env) {
     const tweet = await fetchAuthenticatedTweet(id, env);
     if (tweet?.id_str || tweet?.__typename === "TweetTombstone") return tweet;
   } catch (error) {
-    console.warn("Authenticated X post lookup failed:", error?.message ?? error);
+    console.warn("Authenticated twitter post lookup failed:", error?.message ?? error);
   }
   return fetchSyndicationTweet(id);
 }
@@ -221,7 +221,7 @@ export function parseSyndicationProfile(html) {
   const match = html.match(
     /<script\b(?=[^>]*\bid=["']__NEXT_DATA__["'])(?=[^>]*\btype=["']application\/json["'])[^>]*>([\s\S]*?)<\/script>/i,
   );
-  if (!match) throw new Error("X syndication profile did not include its profile data");
+  if (!match) throw new Error("twitter syndication profile did not include its profile data");
 
   const pageProps = JSON.parse(match[1]).props?.pageProps ?? {};
   const entries = pageProps.timeline?.entries ?? [];
@@ -447,7 +447,7 @@ function parseXProfilePage(html, target) {
       : undefined;
 
   if (!title && !description && !avatar) {
-    throw new UpstreamError("X profile page did not include preview metadata", 502);
+    throw new UpstreamError("twitter profile page did not include preview metadata", 502);
   }
 
   return {
@@ -509,7 +509,7 @@ async function fetchXProfilePage(target) {
     accept: "text/html,application/xhtml+xml",
     maxBytes: PROFILE_MAX_BYTES,
     cacheTtl: 1800,
-    serviceName: "X profile page",
+    serviceName: "twitter profile page",
   });
   return parseXProfilePage(new TextDecoder().decode(bytes), target);
 }
@@ -642,7 +642,7 @@ async function fetchProfile(target, env, summary = false) {
     const authenticated = await fetchAuthenticatedProfile(target, env, summary);
     if (authenticated?.user) return authenticated;
   } catch (error) {
-    console.warn("Authenticated X profile lookup failed:", error?.message ?? error);
+    console.warn("Authenticated twitter profile lookup failed:", error?.message ?? error);
   }
   try {
     return await fetchSyndicationProfile(target);
@@ -692,7 +692,7 @@ async function fetchBannerColor(imageUrl) {
     image.resize({ width: 64 });
     return dominantColorFromImage(image);
   } catch (error) {
-    console.warn("Could not read the X profile banner color:", error);
+    console.warn("Could not read the twitter profile banner color:", error);
     return null;
   }
 }
@@ -707,7 +707,7 @@ function originalProfileUrl(target, user) {
 async function profilePage(target, currentUrl, env) {
   const profile = await fetchProfile(target, env);
   const user = profile.user;
-  if (!user) throw new UpstreamError("X did not return this profile", 404);
+  if (!user) throw new UpstreamError("twitter did not return this profile", 404);
   if (user.protected) profile.tweets = [];
   await unfurlPreviewLinks(profile);
   const username = user?.screen_name ?? target.username;
@@ -765,7 +765,7 @@ async function postPage(target, currentUrl, env) {
     try {
       authorProfile = await fetchProfile({ username }, env, true);
     } catch (error) {
-      console.warn("Could not enrich the X post author profile:", error);
+      console.warn("Could not enrich the twitter post author profile:", error);
     }
   }
   const conversation = await conversationPromise;
@@ -789,8 +789,8 @@ async function postPage(target, currentUrl, env) {
   ]);
   Object.assign(shown, counts);
   if (stock) enrichedTweet.stock = stock;
-  const displayName = user?.name ?? (username ? `@${username}` : "X post");
-  const title = `${displayName} on X`;
+  const displayName = user?.name ?? (username ? `@${username}` : "twitter post");
+  const title = `${displayName} on twitter`;
   const description = postDescription(enrichedTweet) || title;
   const originalUrl = postOriginalUrl(tweet, id);
   const componentEmbed = postComponentEmbed(enrichedTweet, id, originalUrl, null, conversation, target.guest);
@@ -813,7 +813,7 @@ function unavailablePostResponse(tweet, target, currentUrl) {
   const originalUrl = postOriginalUrl(tweet, target.id);
   const description = tweet?.notice?.text ?? "This post is unavailable.";
   const componentEmbed = postComponentEmbed(tweet, target.id, originalUrl, null, {}, target.guest);
-  return htmlResponse(pageHtml({title: "Post on X", description, currentUrl, originalUrl, componentEmbed, guest: target.guest}));
+  return htmlResponse(pageHtml({title: "Post on twitter", description, currentUrl, originalUrl, componentEmbed, guest: target.guest}));
 }
 
 /*//////////////////////////////////////////////////////////////////////*/
@@ -889,12 +889,12 @@ function intentPage(target, currentUrl) {
     retweet: "Repost",
     like: "Like a post",
     follow: "Follow an account",
-    user: "View an X profile",
+    user: "View an twitter profile",
   };
-  const title = `${actionLabels[target.action] ?? "X intent"} on X`;
+  const title = `${actionLabels[target.action] ?? "twitter intent"} on twitter`;
   const description = target.text
-    ? `${actionLabels[target.action] ?? "X intent"}: ${target.text}`
-    : `${actionLabels[target.action] ?? "Continue"} using X's web intent.`;
+    ? `${actionLabels[target.action] ?? "twitter intent"}: ${target.text}`
+    : `${actionLabels[target.action] ?? "Continue"} using twitter's web intent.`;
   const componentEmbed = intentComponentEmbed(target);
   return htmlResponse(
     pageHtml({
@@ -926,7 +926,7 @@ export async function handleRequest(request, env = {}) {
   const target = resolveTarget(url);
   if (!target) {
     const response = new Response(
-      "Use an X profile, post, or supported web-intent URL. Replace x.com with x.com.coolsite.cv.",
+      "Use an twitter profile, post, or supported web-intent URL. Replace x.com with x.com.coolsite.cv.",
       { status: 404, headers: { "Content-Type": "text/plain; charset=utf-8" } },
     );
     return request.method === "HEAD" ? new Response(null, response) : response;
@@ -958,7 +958,7 @@ export async function handleRequest(request, env = {}) {
     return response;
   } catch (error) {
     if (!(error instanceof UpstreamError)) {
-      console.error("Failed to build an X embed preview:", error);
+      console.error("Failed to build an twitter embed preview:", error);
     }
     const response = error instanceof UpstreamError && error.status === 404
       ? previewResponse(missingPreview(), url.href, xEquivalentUrl(url), target.guest)
