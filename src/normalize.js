@@ -128,12 +128,17 @@ function professionalId(professional) {
 
 function* profilePageResults(html, username) {
   if (!username) return;
+  const identities = new Set();
   for (const [, payload] of html.matchAll(/\bvalue:("(?:\\.|[^"\\])*")/g)) {
     if (!payload.startsWith('"{\\"data\\":{\\"user_result_by_screen_name\\":')) continue;
     try {
       const data = JSON.parse(JSON.parse(payload));
       const result = data?.data?.user_result_by_screen_name?.result;
-      if ((result?.core?.screen_name ?? result?.legacy?.screen_name)?.toLowerCase() === username.toLowerCase()) {
+      if (!result) continue;
+      if ((result.core?.screen_name ?? result.legacy?.screen_name)?.toLowerCase() === username.toLowerCase()) {
+        if (typeof result.id === "string") identities.add(result.id);
+        yield result;
+      } else if (identities.has(result.id)) {
         yield result;
       }
     } catch {

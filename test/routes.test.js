@@ -8,7 +8,7 @@ import {
   profileComponentEmbed,
 } from "../src/embeds.js";
 import { handleRequest, parseSyndicationProfile, resolveTarget } from "../src/index.js";
-import { normalizeTweet, normalizeUser, profilePageIdentity } from "../src/normalize.js";
+import { normalizeTweet, normalizeUser, profilePageIdentity, profilePageTweets } from "../src/normalize.js";
 import { specializedPreview } from "../src/pages.js";
 import { fillCommunityNames } from "../src/communities.js";
 
@@ -759,6 +759,22 @@ test("desktop profile data includes auxiliary affiliate badges and professional 
   assert.deepEqual(user.affiliations, ["first", "second"]);
   assert.equal(user.professional.id_str, "1982851152346787845");
   assert.equal(profilePageIdentity(html, "bob"), null);
+});
+
+test("public profile timelines match anonymous relay entries by profile identity", () => {
+  const cache = (result) => "value:" + JSON.stringify(JSON.stringify({
+    data: {user_result_by_screen_name: {result}},
+  }));
+  const timeline = (id, text) => ({id, profile_user_originals_timeline: {instructions: [{
+    entries: [{content: {itemContent: {tweet_results: {result: {rest_id: "123", legacy: {full_text: text}}}}}}],
+  }]}});
+  const html = [
+    cache({id: "relay-bob", core: {screen_name: "bob"}}),
+    cache({id: "relay-alice", core: {screen_name: "alice"}}),
+    cache(timeline("relay-bob", "Bob's timeline")),
+    cache(timeline("relay-alice", "Alice's timeline")),
+  ].join(",");
+  assert.deepEqual(profilePageTweets(html, "Alice").map(({text}) => text), ["Alice's timeline"]);
 });
 
 test("root serves the README without intercepting the existing url alias", async () => {
