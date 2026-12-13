@@ -133,7 +133,7 @@ function postMediaUnavailable(tweet) {
   });
 }
 
-function postMediaUrls(tweet, card = []) {
+function postMediaUrls(tweet, card = [], includeFallback = true) {
   const details = postMediaDetails(tweet);
   const removed = new Map(details.filter((media) => media.media_url_https && dmcaPlaceholder(media))
     .map((media) => [media.media_url_https, dmcaPlaceholder(media)]));
@@ -166,8 +166,10 @@ function postMediaUrls(tweet, card = []) {
   if (bestVideo?.src ?? bestVideo?.url) urls.push(bestVideo.src ?? bestVideo.url);
   else if (removedVideo || videoPoster) urls.push(removedVideo ?? videoPoster);
 
-  const fallback = postImage({...tweet, quoting: null, ...(card.length ? {card: null, card_details: null, article: null} : {})}, true);
-  if (!urls.length && fallback) urls.push(fallback);
+  if (!urls.length && includeFallback) {
+    const fallback = postImage({...tweet, quoting: null, ...(card.length ? {card: null, card_details: null, article: null} : {})}, true);
+    if (fallback) urls.push(fallback);
+  }
   const artwork = card.flatMap((component) => component.items ?? [])
     .map(({media}) => new URL(media.url)).map(({origin, pathname}) => origin + pathname);
   return [...new Set(urls.map(safeMediaUrl).filter(Boolean))].filter((url) => {
@@ -323,6 +325,18 @@ function profileHeader(user, target) {
   return lines.join("\n");
 }
 
+function profileMediaGallery(tweets) {
+  const items = new Map();
+  for (const tweet of tweets) {
+    for (const url of postMediaUrls(tweet, [], false)) {
+      const item = items.get(url) ?? {media: {url}};
+      if (hasMediaWarning(tweet)) item.spoiler = true;
+      items.set(url, item);
+    }
+  }
+  return {type: 12, items: [...items.values()].slice(0, 9)};
+}
+
 export function profileComponentEmbed(profile, target, color) {
   const user = profile?.user;
   const banner = safeMediaUrl(profileBanner(user));
@@ -335,7 +349,7 @@ export function profileComponentEmbed(profile, target, color) {
   );
   const required = [];
 
-  if (banner) required.push(mediaGallery([banner], username ? `@${username}'s banner` : "Profile banner"));
+  if (banner && target.tab !== "media") required.push(mediaGallery([banner], username ? `@${username}'s banner` : "Profile banner"));
   required.push(header);
   if (!user && target.username) {
     required.push(textDisplay(`No public profile details were returned for @${target.username}.`));
@@ -345,10 +359,19 @@ export function profileComponentEmbed(profile, target, color) {
   const spotlights = profileSpotlights(profile);
   if (spotlights.length) optional.push([separator(), spotlights[0]], ...spotlights.slice(1));
   if (profile?.timelineUnavailable) {
-    const label = target.tab === "replies" ? "replies" : "tweets";
+    const label = target.tab === "media" ? "media" : target.tab === "replies" ? "replies" : "tweets";
     required.push(textDisplay(smallText("Couldn't load " + label + " from twitter.")));
   }
   const posts = profile?.tweets ?? [];
+  if (target.tab === "media") {
+    const gallery = profileMediaGallery(posts);
+    const account = accountUrl(user, target);
+    const identity = textDisplay(profileHeader(user, target));
+    while (gallery.items.length && !serializePayload([identity, gallery], color, target.guest)) {
+      gallery.items.pop();
+    }
+    return createPayload([...required, gallery.items.length && gallery], [], color, account, target.guest);
+  }
   let thread = [];
   for (const options of [
     {mediaLinks: true}, {maxLength: 100}, {maxLength: 70, metrics: "essential"},

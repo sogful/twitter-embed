@@ -1058,8 +1058,20 @@ test("profile timeline tabs request only the selected feed and omit parent tweet
     UserTweets: [item("222", "profile timeline tweet")],
     UserRepliesTimeline: [item("111", "other user parent", {core: {screen_name: "bob"}}),
       item("223", "profile timeline reply", user, "111")],
-    UserPhotoTimeline: [item("224", "profile photo tweet")],
-    UserVideoTimeline: [item("225", "profile video tweet")],
+    UserPhotoTimeline: ["232", "230", "228", "226", "224"].map((id) => {
+      const tweet = item(id, "profile photo tweet");
+      tweet.legacy.extended_entities = {media: [{type: "photo", media_url_https: `https://pbs.twimg.com/media/${id}.jpg`}]};
+      tweet.legacy.possibly_sensitive = id === "232";
+      return tweet;
+    }),
+    UserVideoTimeline: ["233", "231", "229", "227", "225"].map((id) => {
+      const tweet = item(id, "profile video tweet");
+      tweet.legacy.extended_entities = {media: [{
+        type: "video", media_url_https: `https://pbs.twimg.com/media/${id}.jpg`,
+        video_info: {variants: [{content_type: "video/mp4", url: `https://video.twimg.com/ext_tw_video/${id}.mp4`}]},
+      }]};
+      return tweet;
+    }),
   };
   context.mock.method(globalThis, "fetch", async (input) => {
     const operation = new URL(input).pathname.split("/").at(-1);
@@ -1079,8 +1091,55 @@ test("profile timeline tabs request only the selected feed and omit parent tweet
   assert.match(replies, /profile timeline reply/);
   assert.doesNotMatch(replies, /other user parent|profile timeline tweet/);
   const media = await read("/media");
-  assert.match(media, /profile video tweet.*profile photo tweet/);
+  assert.doesNotMatch(media, /profile (photo|video) tweet/);
+  const galleries = JSON.parse(media).components.filter(({type}) => type === 12);
+  assert.equal(galleries.length, 1);
+  assert.deepEqual(galleries[0].items.map(({media, spoiler}) => [new URL(media.url).pathname.split("/").at(-1), Boolean(spoiler)]), [
+    ["233.mp4", false], ["232.jpg", true], ["231.mp4", false], ["230.jpg", false], ["229.mp4", false],
+    ["228.jpg", false], ["227.mp4", false], ["226.jpg", false], ["225.mp4", false],
+  ]);
   assert.deepEqual(calls, ["UserTweets", "UserTweets", "UserRepliesTimeline", "UserPhotoTimeline", "UserVideoTimeline"]);
+});
+
+test("a denied profile replies timeline falls back to public replies without sending twitter credentials", async (context) => {
+  const user = {rest_id: "123", core: {name: "Alice", screen_name: "alice"}};
+  const xmlitem = (id, creator, title) => [
+    "<item><title>" + title + "</title>",
+    "<link>https://ruf.st/" + creator + "/status/" + id + "#m</link>",
+    "<dc:creator>@" + creator + "</dc:creator>",
+    '<guid isPermaLink="false">' + id + '</guid>',
+    "<pubDate>Sat, 12 Dec 2026 01:02:03 GMT</pubDate></item>",
+  ].join("");
+  let fallbacks = 0;
+  context.mock.method(globalThis, "fetch", async (input, options) => {
+    const url = new URL(input);
+    if (url.hostname === "ruf.st") {
+      assert.equal(url.pathname, "/alice/with_replies/rss");
+      assert.equal(new Headers(options.headers).has("cookie"), false);
+      assert.equal(new Headers(options.headers).has("authorization"), false);
+      fallbacks += 1;
+      return new Response("<rss><channel>" + [
+        xmlitem("223", "alice", "R to @bob: reply &amp; details"),
+        xmlitem("222", "alice", "standalone tweet"),
+        xmlitem("221", "bob", "R to @alice: another account's reply"),
+      ].join("") + "</channel></rss>");
+    }
+    const operation = url.pathname.split("/").at(-1);
+    if (operation === "UserByScreenName") return Response.json({data: {user: {result: user}}});
+    if (operation === "UserRepliesTimeline") return Response.json({errors: [{code: 64}]}, {status: 403});
+    return Response.json({data: {}});
+  });
+  const env = {X_AUTH_4: "rss-test", X_CT0_4: "rss-test"};
+  const response = await handleRequest(discordRequest("https://pawx.eu.cc/alice/with_replies"), env);
+  const {components} = getComponentEmbed(await response.text());
+  const text = components.flatMap((component) => component.components ?? [component])
+    .map(({content}) => content ?? "").join("\n");
+  assert.equal(fallbacks, 1);
+  assert.match(text, /reply & details/);
+  assert.match(text, /Replying to \[@bob\]/);
+  assert.match(text, /https:\/\/x\.com\/i\/status\/223/);
+  assert.match(text, /like\?tweet_id=223/);
+  assert.doesNotMatch(text, /standalone tweet|another account/);
 });
 
 test("lists and communities include tweets on their base route and feed tab", async () => {

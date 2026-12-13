@@ -19,7 +19,7 @@ import {
 } from "./normalize.js";
 import { loadSessions } from "./sessions.js";
 import { graphql } from "./graphql.js";
-import {profileTimeline} from "./timelines.js";
+import {fillPublicProfileReplies, profileTimeline} from "./timelines.js";
 import {applyPostTranslation, defaultPostTranslation} from "./translations.js";
 import { unfurlPreviewLinks } from "./unfurl.js";
 import { metadataPreview, missingPreview, specializedPreview, unavailablePreview } from "./pages.js";
@@ -712,6 +712,7 @@ async function profilePage(target, currentUrl, env) {
   const user = profile.user;
   if (!user) throw new UpstreamError("twitter did not return this profile", 404);
   if (user.protected) profile.tweets = [];
+  await fillPublicProfileReplies(profile, target.tab);
   const affiliations = user.affiliations?.length === 1 && user.screen_name
     ? fetchXProfilePage({username: user.screen_name}).then(({user: publicuser}) =>
       affiliationHandles(user.affiliations, publicuser?.affiliations)).catch(() => user.affiliations)
