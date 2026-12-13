@@ -1,4 +1,5 @@
 import routes from "../assets/routes.json" with {type: "json"};
+import {fillCommunityNames} from "./communities.js";
 import {
   actionRow,
   articleComponents,
@@ -320,7 +321,7 @@ async function communitypreview({id, tab}, readQuery) {
     community.pinned_tweet_id,
     community.pinned_tweet_results?.result?.rest_id,
   ].filter(Boolean).map(String));
-  const posts = timelineTweets(body).slice(0, 3).map((tweet) => compactPost(tweet, {
+  const posts = timelineTweets(body).slice(0, 3).map((tweet) => compactPost({...tweet, community_name: tweet.community_name || title}, {
     metrics: false,
     requireBody: true,
     heading: tweet.pinned || pinned.has(String(tweet.id_str))
@@ -346,7 +347,8 @@ async function twitterlist({id, slug, username, tab}, readQuery) {
     const body = await readQuery(members ? "listMembersQuery" : "listSubscribersQuery", {listId, count: 10});
     return body ? listusers(members ? "Members" : "Followers", userentries(body)) : null;
   }
-  const posts = timelineTweets(await readQuery("ListTimeline", {listId, count: 5}));
+  const posts = timelineTweets(await readQuery("ListTimeline", {listId, count: 5})).slice(0, 3);
+  await fillCommunityNames(posts, readQuery);
   const description = value(list.description);
   const image = banner(list);
   const owner = normalizeUser(list.owner_results?.result ?? list.user_results?.result);
@@ -359,7 +361,7 @@ async function twitterlist({id, slug, username, tab}, readQuery) {
     image && mediaGallery([image]),
     pageheading(3, title, [description, ownername, counts && "-# " + counts].filter(Boolean).join("\n")),
   ];
-  const recent = posts.slice(0, 3).map((tweet) => compactPost(tweet, {metrics: false, requireBody: true})).filter(Boolean);
+  const recent = posts.map((tweet) => compactPost(tweet, {metrics: false, requireBody: true})).filter(Boolean);
   return preview(title, description, image, required, recent.length ? [[separator(), recent[0]], ...recent.slice(1)] : []);
 }
 

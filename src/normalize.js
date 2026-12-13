@@ -257,6 +257,8 @@ export function normalizeTweet(tweet, fallbackId) {
   }
 
   const legacy = tweet.legacy ?? tweet;
+  const community = tweet.community_results?.result ?? tweet.community;
+  const communityId = community?.id_str ?? community?.rest_id;
   const note = tweet.note_tweet?.note_tweet_results?.result;
   const details = tweet.details ?? {};
   const counts = tweet.counts ?? {};
@@ -316,6 +318,8 @@ export function normalizeTweet(tweet, fallbackId) {
     id,
     text,
     full_text: text,
+    community_id: /^\d{1,30}$/.test(communityId ?? "") ? String(communityId) : undefined,
+    community_name: textValue(community?.name ?? community?.core?.name) || undefined,
     richtext_tags: note?.richtext?.richtext_tags,
     resolved_links: note?.resolved_links ?? legacy.resolved_links ?? tweet.resolved_links,
     created_at: legacy.created_at ?? details.created_at_ms,

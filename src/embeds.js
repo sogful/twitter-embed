@@ -312,15 +312,15 @@ export function profileComponentEmbed(profile, target, color) {
   const banner = safeMediaUrl(profileBanner(user));
   const avatar = safeMediaUrl(profileImage(user));
   const username = user?.screen_name ?? user?.username ?? target.username;
-  const header = section(
-    [profileHeader(user, target), profileDetails(user, {component: true})].filter(Boolean).join("\n"),
+  const header = (compactStats = false) => section(
+    [profileHeader(user, target), profileDetails(user, {component: true, compactStats})].filter(Boolean).join("\n"),
     avatar,
     username ? `@${username}'s profile picture` : undefined,
   );
   const required = [];
 
   if (banner) required.push(mediaGallery([banner], username ? `@${username}'s banner` : "Profile banner"));
-  required.push(header);
+  const headerIndex = required.push(header()) - 1;
   if (!user && target.username) {
     required.push(textDisplay(`No public profile details were returned for @${target.username}.`));
   }
@@ -331,8 +331,9 @@ export function profileComponentEmbed(profile, target, color) {
   const posts = profile?.tweets ?? [];
   let thread = [];
   for (const options of [
-    {mediaLinks: true}, {maxLength: 100}, {maxLength: 70}, {maxLength: 70, metrics: "views-and-bookmarks"},
+    {mediaLinks: true}, {maxLength: 100}, {maxLength: 70}, {maxLength: 55, compactStats: true, omitAccountLabelsFor: username},
   ]) {
+    if (options.compactStats) required[headerIndex] = header(true);
     const previews = profilePostComponents(posts, options);
     thread = previews.length ? [[separator(), previews[0]], ...previews.slice(1)] : [];
     const payload = serializePayload([...required, ...optional, ...thread], color, target.guest);
@@ -395,9 +396,14 @@ function postNotice(tweet) {
 }
 
 function repostText(tweet) {
-  if (tweet.retweeting && tweet.user?.name) return `${EMOJI.retweets} ${markdownLabel(tweet.user.name)} retweeted`;
-  const handle = tweet.manual_retweet;
-  return handle ? `${EMOJI.retweets} Retweet of ${linkedText("@" + handle, "https://x.com/" + handle)}` : "";
+  const handle = tweet.retweeting ? tweetHandle(tweet) : tweet.manual_retweet;
+  return /^[A-Za-z0-9_]{1,15}$/.test(handle ?? "")
+    ? `${EMOJI.retweets} ${linkedText("@" + handle, "https://x.com/" + handle)} retweeted` : "";
+}
+
+function communityLabel(tweet) {
+  const name = typeof tweet?.community_name === "string" ? tweet.community_name.replace(/\s+/g, " ").trim() : "";
+  return name ? smallText(`${EMOJI.users} ${literalMarkdown(name)}`) : "";
 }
 
 function replyContext(tweet) {
@@ -455,7 +461,6 @@ function postMetrics(tweet, includeViews, style) {
   return values.map(([action, emoji, disabled, value, path]) => {
     const locked = tweet?.restricted_actions?.includes(action);
     if (style === "restricted" && !locked) return "";
-    if (style === "views-and-bookmarks" && action !== "views" && action !== "bookmark") return "";
     const count = formatCount(value);
     if (locked) return `${disabled ?? emoji}${count === null ? "" : " " + count}`;
     if (count === null) return "";
@@ -493,6 +498,7 @@ function accountLabels(user) {
 
 export function compactPost(tweet, {
   heading, metrics = true, mediaLinks = false, maxLength = 180, thumbnail = true, subtext = true, requireBody = false, quoted = false,
+  omitAccountLabelsFor,
 } = {}) {
   const shown = tweet?.retweeting ?? tweet;
   if (shown?.__typename === "TweetTombstone") return postNotice(shown);
@@ -510,7 +516,8 @@ export function compactPost(tweet, {
     if (words < 3 && Array.from(visible.trim()).length < 18) return null;
   }
   const content = [
-    smallText(heading), smallText(repostText(tweet)), smallText(caption), ...accountLabels(shown?.user),
+    smallText(heading), smallText(repostText(tweet)), communityLabel(shown), smallText(caption),
+    ...(handle && handle.toLowerCase() === omitAccountLabelsFor?.toLowerCase() ? [] : accountLabels(shown?.user)),
     smallText(replyContext(shown)), postNotice(shown)?.content,
     subtext ? smallText(body) : body,
     mediaLinks ? compactMedia(shown) : "",
@@ -599,6 +606,7 @@ function postHeader(tweet, maxLength, originalUrl) {
   const stock = tweet.stock;
   const poll = tweet.poll?.choices ?? [];
   return [
+    communityLabel(tweet),
     postAuthor(tweet),
     handle ? smallText(linkedText("@" + handle, "https://x.com/" + handle) + affiliationText(tweet.user)) : "",
     ...accountLabels(tweet.user),
@@ -687,7 +695,7 @@ export function postComponentEmbed(tweet, id, originalUrl, color, conversation =
   const bodyLength = Array.from(formatPostText(tweet.retweeting ?? tweet)).length;
   for (const [maxLength, mediaLimit, contextLimit, thumbnail, metrics] of [
     [1400, 10, 180, true], [850, 4, 90, true], [550, 2, 55, false], [320, 1, 36, false],
-    [260, 1, 32, false, "views-and-bookmarks"], [200, 0, 30, false, "views-and-bookmarks"],
+    [260, 1, 32, false], [200, 0, 30, false],
   ]) {
     const compact = (item) => compactPost(item, {maxLength: contextLimit, thumbnail, metrics, requireBody: true});
     const previous = ancestors.map(compact);

@@ -10,6 +10,7 @@ import {
 import { handleRequest, parseSyndicationProfile, resolveTarget } from "../src/index.js";
 import { normalizeTweet, normalizeUser } from "../src/normalize.js";
 import { specializedPreview } from "../src/pages.js";
+import { fillCommunityNames } from "../src/communities.js";
 
 function target(value) {
   return resolveTarget(new URL(value));
@@ -414,10 +415,30 @@ test("manual retweets attribute the source without repeating the displayed autho
     legacy: {full_text: "RT @Shinaxite_: didi"},
   });
   const preview = compactPost(tweet);
-  assert.match(preview.content, /Retweet of \[@Shinaxite_\]\(https:\/\/x\.com\/Shinaxite_\)/);
+  assert.match(preview.content, /\[@Shinaxite_\]\(https:\/\/x\.com\/Shinaxite_\) retweeted/);
   assert.equal(preview.content.match(/Cool guy/g)?.length, 1);
   assert.doesNotMatch(preview.content, /reposted by|RT @/);
   assert.match(preview.content, /didi/);
+});
+
+test("a community id resolves to a label above the author in full and compact tweets", async () => {
+  const tweet = normalizeTweet({
+    rest_id: "123",
+    user: {name: "Alice", screen_name: "alice"},
+    legacy: {full_text: "hello"},
+    community_results: {result: {id_str: "456"}},
+  });
+  let calls = 0;
+  await fillCommunityNames([tweet, {...tweet}], (query, args) => {
+    assert.equal(query, "CommunityByRestId");
+    assert.deepEqual(args, {communityId: "456"});
+    calls += 1;
+    return {community_results_by_rest_id: {result: {name: "Geometry Dash"}}};
+  });
+  assert.equal(calls, 1);
+  assert.match(compactPost(tweet).content, /-# <:users:\d+> Geometry Dash\n-# \*\*Alice\*\*/);
+  const {component} = JSON.parse(postComponentEmbed(tweet, "123", "https://x.com/alice/status/123"));
+  assert.match(component.components[0].content, /^-# <:users:\d+> Geometry Dash\n\*\*Alice\*\*/);
 });
 
 test("profile text and spotlight addresses preserve at most two line breaks", () => {

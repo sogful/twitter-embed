@@ -1,4 +1,5 @@
 import routes from "../assets/routes.json" with {type: "json"};
+import {communityQuery, fillCommunityNames} from "./communities.js";
 import {UpstreamError, errorResponse, htmlResponse, isDiscordPreviewRequest, pageHtml} from "./html.js";
 import { Image } from "imagescript";
 import { normalizedUsername, resolveTarget, xEquivalentUrl } from "./routes.js";
@@ -709,7 +710,7 @@ async function profilePage(target, currentUrl, env) {
   const user = profile.user;
   if (!user) throw new UpstreamError("twitter did not return this profile", 404);
   if (user.protected) profile.tweets = [];
-  await unfurlPreviewLinks(profile);
+  await Promise.all([unfurlPreviewLinks(profile), fillCommunityNames(profile.tweets ?? [], communityQuery(env))]);
   const username = user?.screen_name ?? target.username;
   const title = profileTitle(user, username, target.userId);
   const description =
@@ -786,6 +787,7 @@ async function postPage(target, currentUrl, env) {
     fetchStock(enrichedTweet, env),
     fetchMissingPostCounts(shown),
     unfurlPreviewLinks(enrichedTweet, conversation.ancestors, conversation.replies),
+    fillCommunityNames([enrichedTweet, ...(conversation.ancestors ?? []), ...(conversation.replies ?? [])], communityQuery(env)),
   ]);
   Object.assign(shown, counts);
   if (stock) enrichedTweet.stock = stock;
