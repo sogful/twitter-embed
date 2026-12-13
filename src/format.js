@@ -1,6 +1,7 @@
 import emojis from "../assets/emojis.json" with {type: "json"};
 
 export const EMOJI = Object.freeze(emojis);
+export const emspace = "\u2003";
 
 const hasValue = (value) => value !== undefined && value !== null && value !== "";
 
@@ -31,10 +32,15 @@ export function formatDate(value, options) {
   return new Intl.DateTimeFormat("en", { ...options, timeZone: "UTC" }).format(date);
 }
 
+export function shortTwitterLink(url) {
+  return url.replace(/^https?:\/\/(?:(?:www|mobile)\.)?(?:x\.com|twitter\.com)\/(?:[a-z\d_]{1,15}|i\/web)\/status(?:es)?\/(?=\d{1,30}(?:[/?#]|$))/i,
+    "https://x.com/i/status/");
+}
+
 export function linkedText(text, url) {
   if (!url) return text;
   const label = String(text ?? "").replace(/\s*\r?\n\s*/g, " ").replace(/[\\[\]]/g, "\\$&");
-  return `[${label}](${url.replaceAll("(", "%28").replaceAll(")", "%29")})`;
+  return `[${label}](${shortTwitterLink(url).replaceAll("(", "%28").replaceAll(")", "%29")})`;
 }
 
 export function limitNewlines(value) {
@@ -89,7 +95,7 @@ function formatPlainText(text, hidden, resolved, literal) {
     position = match.index + token.length;
     if (/^https?:\/\//i.test(token)) {
       const url = token.match(/^https?:\/\/t\.co\/[a-z\d]+/i)?.[0] ?? token;
-      if (!hidden.has(url)) formatted += safeEntityUrl(resolved[url]) ?? url;
+      if (!hidden.has(url)) formatted += shortTwitterLink(safeEntityUrl(resolved[url]) ?? url);
       const suffix = token.slice(url.length);
       formatted += literal ? literalMarkdown(suffix) : suffix;
     } else if (token.startsWith("@")) {
@@ -336,6 +342,13 @@ export function postImage(tweet, allowSensitive = false) {
 
 /*//////////////////////////////////////////////////////////////////////*/
 
+export function displayedPostText(tweet) {
+  if (!tweet?.translation_only) return formatPostText(tweet);
+  const translation = tweet.translation;
+  return formatTextWithEntities(translation?.text, translation?.entities,
+    translation?.resolved_links ?? tweet.resolved_links, true);
+}
+
 export function postDescription(tweet) {
   const user = tweet?.user;
   const username = user?.screen_name ?? user?.username;
@@ -354,7 +367,8 @@ export function postDescription(tweet) {
     minute: "2-digit",
   });
   const createdLink = created && postUrl ? linkedText(created, postUrl) : created;
-  const text = formatPostText(tweet);
+  const shown = tweet?.translation_only ? tweet : tweet?.retweeting?.translation_only ? tweet.retweeting : tweet;
+  const text = displayedPostText(shown);
   const lines = [[name, ...badges].filter(hasValue).join(" "), createdLink].filter(hasValue);
 
   if (username && postUrl) lines.push(linkedText(`@${username}`, `https://x.com/${username}`));
@@ -363,6 +377,7 @@ export function postDescription(tweet) {
   }
   if (tweet?.retweeting) lines.push("Retweeted");
   if (text) lines.push(text);
+  else if (shown?.translation_unavailable) lines.push("Translation to " + shown.translation_unavailable + " is unavailable.");
   const quoted = quoteLine(tweet);
   if (quoted) lines.push(quoted);
   const poll = pollLines(tweet?.poll);
@@ -409,7 +424,7 @@ export function postDescription(tweet) {
     bookmarks != null ? `Bookmarks ${formatCount(bookmarks)}` : null,
   ].filter(Boolean);
 
-  if (metrics.length) lines.push(metrics.join("   "));
+  if (metrics.length) lines.push(metrics.join(emspace));
   if (postMediaInfo(tweet)) lines.push(postMediaInfo(tweet));
   if (tweet?.isEdited || (tweet?.edit_control?.edit_tweet_ids?.length ?? 0) > 1) {
     lines.push(`${EMOJI.edit} Edited`);

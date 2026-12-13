@@ -2,6 +2,7 @@ import {
   cleanLocation,
   limitNewlines,
   EMOJI,
+  emspace,
   formatDate,
   formatPostText,
   formatTextWithEntities,
@@ -150,7 +151,7 @@ export function profileDetails(user, {component = false} = {}) {
   lines.push(...metadata.map((line) => component
     ? limitNewlines(line).split("\n").map((part) => part.trim() ? "-# " + part : "").join("\n") : line));
   const stats = profileStats(user, component);
-  if (stats.length) lines.push(stats.join(component ? "    " : " · "));
+  if (stats.length) lines.push(stats.join(component ? emspace : " · "));
   return lines.join("\n");
 }
 

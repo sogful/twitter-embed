@@ -15,7 +15,7 @@ import {
   textDisplay,
   titleAction,
 } from "./embeds.js";
-import {EMOJI, cleanLocation, formatCount, formatDate, formatTextWithEntities, hasMediaWarning, linkedText, literalMarkdown, userBadges} from "./format.js";
+import {EMOJI, emspace, cleanLocation, formatCount, formatDate, formatTextWithEntities, hasMediaWarning, linkedText, literalMarkdown, userBadges} from "./format.js";
 import {normalizeAbout, normalizeArticle, normalizeSpotlights, normalizeUser, timelineTweets} from "./normalize.js";
 import {profileImage} from "./profile.js";
 
@@ -310,12 +310,11 @@ async function communitypreview({id, tab}, readQuery) {
     members: "communityMembersQuery",
     moderators: "communityModeratorsQuery",
     about: "CommunityRulesQuery",
-    tweets: "communityTimelineQuery",
-  }[tab];
+  }[tab] ?? "communityTimelineQuery";
   const params = {communityId: id};
   const [data, body, moderatorData] = await Promise.all([
     readQuery("CommunityByRestId", params),
-    query ? readQuery(query, tab === "about" ? params : {...params, count: 20}) : null,
+    readQuery(query, tab === "about" ? params : {...params, count: 20}),
     tab === "members" ? readQuery("communityModeratorsQuery", {...params, count: 30}) : null,
   ]);
   const primary = communityresult(data);
@@ -374,9 +373,7 @@ async function twitterlist({id, slug, username, tab}, readQuery) {
     const body = await readQuery(members ? "listMembersQuery" : "listSubscribersQuery", {listId, count: 10});
     return body ? listusers(members ? "Members" : "Followers", userentries(body)) : null;
   }
-  const posts = tab === "tweets"
-    ? timelineTweets(await readQuery("ListTimeline", {listId, count: 5})).slice(0, 5)
-    : [];
+  const posts = timelineTweets(await readQuery("ListTimeline", {listId, count: 5})).slice(0, 5);
   await fillCommunityNames(posts, readQuery);
   const description = value(list.description);
   const image = banner(list);
@@ -385,7 +382,7 @@ async function twitterlist({id, slug, username, tab}, readQuery) {
   const counts = [
     countlabel(list.member_count ?? Number.parseInt(list.members_context, 10), "Member", url + "/members"),
     countlabel(list.subscriber_count ?? Number.parseInt(list.followers_context, 10), "Follower", url + "/subscribers"),
-  ].filter(Boolean).join("    ");
+  ].filter(Boolean).join(emspace);
   const required = [
     image && mediaGallery([image]),
     pageheading(3, title, [description, ownername, counts && "-# " + counts].filter(Boolean).join("\n")),

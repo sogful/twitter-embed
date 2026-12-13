@@ -20,7 +20,7 @@ import {
 import { loadSessions } from "./sessions.js";
 import { graphql } from "./graphql.js";
 import {profileTimeline} from "./timelines.js";
-import {fetchTranslation, translationLanguage, translationName} from "./translations.js";
+import {applyPostTranslation, defaultPostTranslation} from "./translations.js";
 import { unfurlPreviewLinks } from "./unfurl.js";
 import { metadataPreview, missingPreview, specializedPreview, unavailablePreview } from "./pages.js";
 import {
@@ -495,7 +495,7 @@ function parseXProfilePage(html, target) {
           }
         : {}),
     },
-    tweets: target.tab === "tweets" ? profilePageTweets(html, username) : [],
+    tweets: !target.tab || target.tab === "tweets" ? profilePageTweets(html, username) : [],
     latestTweetId: null,
   };
 }
@@ -512,7 +512,7 @@ async function fetchSyndicationProfile({ username, userId, tab }) {
     timeoutMs: 3_500,
   });
   const profile = parseSyndicationProfile(new TextDecoder().decode(bytes));
-  if (tab !== "tweets") profile.tweets = [];
+  if (tab && tab !== "tweets") profile.tweets = [];
   return profile;
 }
 
@@ -607,18 +607,18 @@ async function fetchAuthenticatedProfile(target, env, summary = false) {
     screen_name: username,
     withSafetyModeUserFields: true,
   }).catch((error) => {
-    if (!target.tab) throw error;
+    if (summary) throw error;
     return null;
   });
   const authenticated = normalizeUser(userData?.user?.result);
-  const publicprofile = !authenticated?.id_str && target.tab
+  const publicprofile = !authenticated?.id_str && !summary
     ? await fetchXProfilePage({...target, username}).catch(() => null) : null;
   const user = authenticated?.id_str ? authenticated : publicprofile?.user;
   if (!user?.screen_name || !user.id_str) return null;
   if (summary) return {user, tweets: []};
 
   const [tweets, aboutData, spotlightData] = await Promise.all([
-    profileTimeline(user, target.tab, sessions, (id) => fetchAuthenticatedTweet(id, env), async () =>
+    profileTimeline(user, target.tab ?? "tweets", sessions, (id) => fetchAuthenticatedTweet(id, env), async () =>
       (publicprofile ?? await fetchXProfilePage({...target, username})).tweets),
     graphql(sessions, "AboutAccountQuery", { screenName: user.screen_name }).catch(() => null),
     graphql(sessions, "ProfileSpotlightsQuery", { screen_name: user.screen_name }).catch(() => null),
@@ -794,27 +794,25 @@ async function postPage(target, currentUrl, env) {
     user,
   };
   const shown = enrichedTweet.retweeting ?? enrichedTweet;
-  const language = target.language;
-  const requested = language && language !== translationLanguage(shown.lang);
-  const embedded = translationLanguage(shown.translation?.code ?? shown.translation?.language);
-  const [stock, counts, translation] = await Promise.all([
+  const [stock, counts] = await Promise.all([
     fetchStock(enrichedTweet, env),
     fetchMissingPostCounts(shown),
-    requested && embedded !== language ? fetchTranslation(loadSessions(env), shown.id_str ?? id, language) : shown.translation,
+    target.language && applyPostTranslation(shown, id, target.language, loadSessions(env)),
     unfurlPreviewLinks(enrichedTweet, conversation.ancestors, conversation.replies),
     fillCommunityNames([enrichedTweet, ...(conversation.ancestors ?? []), ...(conversation.replies ?? [])], communityQuery(env)),
   ]);
   Object.assign(shown, counts);
-  if (language) {
-    shown.translation = requested ? translation : null;
-    if (requested && !translation) shown.translation_unavailable = translationName(language);
-  }
   if (stock) enrichedTweet.stock = stock;
   const displayName = user?.name ?? (username ? `@${username}` : "twitter tweet");
   const title = `${displayName} on twitter`;
   const description = postDescription(enrichedTweet) || title;
   const originalUrl = postOriginalUrl(tweet, id);
-  const componentEmbed = postComponentEmbed(enrichedTweet, id, originalUrl, null, conversation, target.guest);
+  const render = () => postComponentEmbed(enrichedTweet, id, originalUrl, null, conversation, target.guest);
+  let componentEmbed = render();
+  if (!target.language && !shown.translation) {
+    shown.translation = await defaultPostTranslation(shown, id, loadSessions(env), componentEmbed);
+    if (shown.translation) componentEmbed = render();
+  }
 
   return htmlResponse(
     pageHtml({

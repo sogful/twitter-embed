@@ -2,6 +2,8 @@ import {
   EMOJI,
   cleanLocation,
   dmcaPlaceholder,
+  displayedPostText,
+  emspace,
   formatCount,
   formatDate,
   formatPostText,
@@ -389,7 +391,7 @@ function postTimestamp(tweet, url, timeFirst = false) {
   const date = formatDate(timestamp, {month: "short", day: "numeric", year: "numeric"});
   const time = formatDate(timestamp, {hour: "numeric", minute: "2-digit"});
   const label = date && time ? (timeFirst ? `${time} · ${date}` : `${date} ${time}`) : "View tweet";
-  return url ? `[${label}](${url})` : date && time ? label : "";
+  return url ? linkedText(label, url) : date && time ? label : "";
 }
 
 export function smallText(value) {
@@ -458,6 +460,7 @@ function replyContext(tweet) {
 }
 
 function postBody(tweet, maxLength, url) {
+  if (tweet.translation_only) return postTranslationText(tweet, url, maxLength);
   const body = limitedText(formatPostText(tweet), maxLength, url);
   const raw = tweet?.full_text ?? tweet?.text ?? "";
   const visible = Array.from(raw).slice(tweet?.reply_text_start ?? 0, tweet?.text_display_end).join("").normalize();
@@ -480,8 +483,8 @@ export function limitedText(value, length, originalUrl) {
     ? head.match(/https?:\/\/[^\s<>()\u3164]*$/i) : null;
   const cutoff = Math.min(dangling?.index ?? head.length, partialUrl?.index ?? head.length);
   const content = head.slice(0, cutoff).trimEnd().replace(/\\+$/, "");
-  const url = safeLink(originalUrl)?.replaceAll("(", "%28").replaceAll(")", "%29");
-  return url ? content + "… [Show more](" + url + ")" : content;
+  const url = safeLink(originalUrl);
+  return url ? content + "… " + linkedText("Show more", url) : content;
 }
 
 function postViews(tweet) {
@@ -511,7 +514,7 @@ function postMetrics(tweet, includeViews, style) {
     const url = intent && path ? intent + path + id : null;
     return `${emoji} ${linkedText(count, url)}`;
   }).filter(Boolean)
-    .join("    ");
+    .join(emspace);
 }
 
 function compactMedia(tweet) {
@@ -576,20 +579,19 @@ export function compactPost(tweet, {
 
 /*//////////////////////////////////////////////////////////////////////*/
 
-function translationText(translation, resolved, originalUrl) {
+function translationText(translation, resolved, originalUrl, length = 350) {
   if (!translation?.text) return "";
   const language = translation.language ? ` to ${markdownLabel(translation.language)}` : "";
   const emoji = !translation.provider || /^grok$/i.test(translation.provider) ? EMOJI.grok : EMOJI.globe;
   return smallText(
-    `${emoji} Translated${language}\n${limitedText(formatTextWithEntities(translation.text, translation.entities, resolved, true), 350, originalUrl)}`,
+    `${emoji} Translated${language}\n${limitedText(formatTextWithEntities(translation.text, translation.entities, translation.resolved_links ?? resolved, true), length, originalUrl)}`,
   );
 }
 
-function postTranslation(tweet, url) {
+function postTranslationText(tweet, url, length) {
   const name = tweet.translation_unavailable;
-  const content = translationText(tweet.translation, tweet.resolved_links, url) ||
+  return translationText(tweet.translation, tweet.resolved_links, url, length) ||
     (name && smallText("Translation to " + markdownLabel(name) + " is unavailable."));
-  return content && textDisplay(content);
 }
 
 function postMediaTags(tweet) {
@@ -642,7 +644,7 @@ function quotePreview(tweet) {
   ].filter(Boolean);
 }
 
-function notePreview(tweet, originalUrl) {
+function notePreview(tweet, originalUrl, includeTranslation) {
   const note = tweet?.community_note;
   if (!note?.text) return null;
   const title = note.title || "Readers added context they thought people might want to know";
@@ -650,7 +652,7 @@ function notePreview(tweet, originalUrl) {
   const content = limitedText(formatTextWithEntities(note.text, note.entities, tweet.resolved_links, true), 450, url);
   return textDisplay([
     smallText(`${EMOJI.readers} **${markdownLabel(title)}**\n${content}`),
-    translationText(note.translation, tweet.resolved_links, url),
+    includeTranslation && translationText(note.translation, tweet.resolved_links, url),
   ].filter(Boolean).join("\n"));
 }
 
@@ -700,13 +702,13 @@ function postDetails(tweet, url) {
   return [
     dated ? textDisplay(smallText(dated)) : null,
     summary.length ? separator() : null,
-    summary.length ? textDisplay(smallText(summary.join("    "))) : null,
+    summary.length ? textDisplay(smallText(summary.join(emspace))) : null,
     metrics ? separator() : null,
     metrics ? textDisplay(smallText(metrics)) : null,
   ].filter(Boolean);
 }
 
-function fullPost(tweet, id, originalUrl, maxLength, mediaLimit) {
+function fullPost(tweet, id, originalUrl, maxLength, mediaLimit, translationLength = 0, translateNote = false) {
   const shown = tweet.retweeting ?? tweet;
   const url = postUrl(tweet, id) ?? safeLink(originalUrl);
   const repost = repostText(tweet);
@@ -720,15 +722,33 @@ function fullPost(tweet, id, originalUrl, maxLength, mediaLimit) {
   return [
     repost && textDisplay(smallText(repost)),
     section(postHeader(shown, maxLength, postUrl(shown) ?? url), safeMediaUrl(profileImage(shown.user))),
-    postTranslation(shown, postUrl(shown) ?? url),
+    translationLength && textDisplay(postTranslationText(shown, postUrl(shown) ?? url, translationLength)),
     mediaGallery(ownMedia, undefined, spoiler),
     postMediaUnavailable(shown) && textDisplay(archiveText("media", postUrl(shown) ?? url)),
     postMediaTags(shown),
     ...quotePreview(shown),
     ...card,
-    notePreview(shown, postUrl(shown) ?? url),
+    notePreview(shown, postUrl(shown) ?? url, translateNote),
     ...postDetails(details, url),
   ].filter(Boolean);
+}
+
+function fitPayload(build, start, end) {
+  let length = start;
+  let payload = build(length);
+  if (!payload) return null;
+  let upper = Math.max(length, end);
+  while (length < upper) {
+    const middle = Math.ceil((length + upper) / 2);
+    const candidate = build(middle);
+    if (candidate) {
+      payload = candidate;
+      length = middle;
+    } else {
+      upper = middle - 1;
+    }
+  }
+  return {length, payload};
 }
 
 export function postComponentEmbed(tweet, id, originalUrl, color, conversation = {}, guest = false) {
@@ -738,7 +758,7 @@ export function postComponentEmbed(tweet, id, originalUrl, color, conversation =
   const unavailable = postMediaUnavailable(shown);
   if (!tweet.user && !tweet.id_str && !tweet.id && !tweet.created_at) {
     return createPayload(
-      [textDisplay(smallText(formatPostText(tweet) || "This tweet is unavailable on twitter."))],
+      [textDisplay(smallText(displayedPostText(tweet) || "This tweet is unavailable on twitter."))],
       [actionRow([linkButton("View tweet", originalUrl)])],
       color,
       originalUrl,
@@ -748,7 +768,17 @@ export function postComponentEmbed(tweet, id, originalUrl, color, conversation =
 
   const replies = (conversation.replies ?? []).slice(0, 5);
   const ancestors = (conversation.ancestors ?? []).slice(-(9 - replies.length));
-  const bodyLength = Array.from(formatPostText(tweet.retweeting ?? tweet)).length;
+  const cap = (text) => Math.min(Array.from(text).length, MAX_PAYLOAD_BYTES);
+  const bodyLength = cap(displayedPostText(shown));
+  const translationLength = shown.translation_only ? 0 : cap(displayedPostText({...shown, translation_only: true}));
+  const fitTranslations = (build, body) => {
+    const translated = translationLength
+      ? fitPayload((length) => build(body.length, length), Math.min(30, translationLength), translationLength) : null;
+    const payload = translated?.payload ?? body.payload;
+    return shown.community_note?.translation?.text
+      ? build(body.length, translated?.length ?? 0, true) ?? payload
+      : payload;
+  };
   for (const [maxLength, mediaLimit, contextLimit, thumbnail, metrics] of [
     [1400, 10, 180, true, true], [850, 4, 90, true, true], [550, 2, 55, false, "essential"],
     [320, 1, 36, false, "essential"], [260, 1, 32, false, "essential"], [200, 0, 30, false, "essential"],
@@ -756,47 +786,36 @@ export function postComponentEmbed(tweet, id, originalUrl, color, conversation =
     const compact = (item) => compactPost(item, {maxLength: contextLimit, thumbnail, metrics, requireBody: true});
     const previous = ancestors.map(compact);
     const following = replies.map(compact).filter(Boolean);
-    const build = (length) => serializePayload([
-      ...previous, ...fullPost(tweet, id, originalUrl, length, unavailable ? Math.max(1, mediaLimit) : mediaLimit),
+    const build = (length, translated = 0, translateNote = false) => serializePayload([
+      ...previous, ...fullPost(tweet, id, originalUrl, length, unavailable ? Math.max(1, mediaLimit) : mediaLimit,
+        translated, translateNote),
       ...(following.length ? [separator(), ...following] : []),
     ], color, guest);
-    let payload = build(maxLength);
-    if (!payload) continue;
-    let lower = maxLength;
-    let upper = Math.min(bodyLength, MAX_PAYLOAD_BYTES);
-    while (upper - lower > 1) {
-      const length = Math.ceil((lower + upper) / 2);
-      const candidate = build(length);
-      if (candidate) {
-        payload = candidate;
-        lower = length;
-      } else {
-        upper = length;
-      }
-    }
-    return upper > lower ? build(upper) ?? payload : payload;
+    const body = fitPayload(build, Math.min(bodyLength, maxLength), bodyLength);
+    if (body) return fitTranslations(build, body);
   }
 
-  const main = fullPost(tweet, id, originalUrl, 320, 1);
   const compact = (item) => compactPost(item, {maxLength: 70, thumbnail: false, metrics: "essential", requireBody: true});
   const previous = ancestors.map(compact).filter(Boolean);
   const following = replies.map(compact).filter(Boolean);
   while (previous.length || following.length) {
     if (previous.length) previous.shift();
     else following.pop();
-    const candidate = serializePayload([
-      ...previous, ...main, ...(following.length ? [separator(), ...following] : []),
+    const build = (length, translated = 0, translateNote = false) => serializePayload([
+      ...previous, ...fullPost(tweet, id, originalUrl, length, 1, translated, translateNote),
+      ...(following.length ? [separator(), ...following] : []),
     ], color, guest);
-    if (candidate) return candidate;
+    const body = fitPayload(build, Math.min(bodyLength, 320), bodyLength);
+    if (body) return fitTranslations(build, body);
   }
   const url = postUrl(tweet, id) ?? safeLink(originalUrl);
   const shownurl = postUrl(shown) ?? url;
   const essential = [
     section(postHeader(shown, 320, shownurl), safeMediaUrl(profileImage(shown.user))),
-    postTranslation(shown, shownurl),
     ...postDetails(shown, url),
   ];
-  return serializePayload(main, color, guest) ?? createPayload(unavailable ? main : essential, [], color, originalUrl, guest);
+  return createPayload(unavailable ? fullPost(tweet, id, originalUrl, 320, 1) : essential, [],
+    color, originalUrl, guest);
 }
 
 /*//////////////////////////////////////////////////////////////////////*/

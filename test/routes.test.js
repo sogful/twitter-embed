@@ -269,7 +269,7 @@ test("profile post timestamps link to the original X post", () => {
     .map((child) => child.content)
     .join("\n");
   const postLinks = [...text.matchAll(/\[([^\]]+)\]\(([^)]+)\)/g)]
-    .filter((match) => match[2] === "https://x.com/alice/status/456")
+    .filter((match) => match[2] === "https://x.com/i/status/456")
     .map((match) => match[1]);
 
   assert.ok(postLinks.some((label) => /\d{4}/.test(label)));
@@ -280,7 +280,7 @@ test("relay posts without a date use their linked snowflake timestamp", () => {
   const id = "2131178182279930231";
   const card = compactPost({id_str: id, user: {screen_name: "example_"}, text: "a post"});
   assert.match(card.content, /@example\\_/);
-  assert.match(card.content, /\[Dec 11, 2026 [^\]]+\]\(https:\/\/x\.com\/example_\/status\/2131178182279930231\)/);
+  assert.match(card.content, /\[Dec 11, 2026 [^\]]+\]\(https:\/\/x\.com\/i\/status\/2131178182279930231\)/);
 });
 
 test("relay timeline posts keep their body, precise date, counts, and photo", () => {
@@ -336,8 +336,8 @@ test("a shortened tweet links to itself and a shortened quote links to the quote
   const payload = postComponentEmbed(tweet, "123", "https://x.com/alice/status/123");
   assert.ok(Buffer.byteLength(payload) <= 3000);
   assert.ok(Buffer.byteLength(payload) >= 2975);
-  assert.match(payload, /… \[Show more\]\(https:\/\/x\.com\/alice\/status\/123\)/);
-  assert.match(payload, /… \[Show more\]\(https:\/\/x\.com\/bob\/status\/456\)/);
+  assert.match(payload, /… \[Show more\]\(https:\/\/x\.com\/i\/status\/123\)/);
+  assert.match(payload, /… \[Show more\]\(https:\/\/x\.com\/i\/status\/456\)/);
 
   const original = "This tweet already ends with…";
   const compact = compactPost({id_str: "123", text: original});
@@ -363,7 +363,7 @@ test("guest aliases preserve tweet tabs while rewriting twitter links", async ()
   };
   const payload = postComponentEmbed(tweet, "123", base, null, {}, true);
   assert.doesNotMatch(payload, /https:\/\/(?:x|twitter)\.com/);
-  assert.match(payload, /https:\/\/ruf\.st\/alice\/status\/123/);
+  assert.match(payload, /https:\/\/ruf\.st\/i\/status\/123/);
   assert.match(payload, /https:\/\/ruf\.st\/intent\/tweet\?in_reply_to=123/);
   assert.match(payload, /https:\/\/ruf\.st\/bob/);
   assert.match(payload, /https:\/\/example\.org\//);
@@ -375,7 +375,7 @@ test("tweet formatting neutralizes markdown but preserves generated links and ti
     id_str: "123", user: {screen_name: "alice_"}, created_at: "2026-01-01T10:00:00Z",
     text: "# heading\n> quote\n**bold** [fake](https://example.org/) @bob_",
   });
-  assert.match(post.content, /\[@alice_\]\(https:\/\/x\.com\/alice_\) · \[[^\]]+\]\(https:\/\/x\.com\/alice_\/status\/123\)/);
+  assert.match(post.content, /\[@alice_\]\(https:\/\/x\.com\/alice_\) · \[[^\]]+\]\(https:\/\/x\.com\/i\/status\/123\)/);
   assert.ok(post.content.includes("\u200b# heading"));
   assert.ok(post.content.includes("\\> quote"));
   assert.ok(post.content.includes("\\*\\*bold\\*\\* \\[fake\\]"));
@@ -978,13 +978,13 @@ test("post requests supplement missing syndication counts without replacing valu
     assert.ok(countComponents(component) <= 40);
     assert.ok(component.components.some((child) => child.type === 9));
     const text = JSON.stringify(component);
-    assert.match(text, /\[[^\]]*Dec 10, 2026\]\(https:\/\/x\.com\/alice\/status\/123\)/);
+    assert.match(text, /\[[^\]]*Dec 10, 2026\]\(https:\/\/x\.com\/i\/status\/123\)/);
     assert.match(text, / · 80 Views/);
     assert.doesNotMatch(body, /\/analytics/);
     assert.match(text, /<:bookmark:1580600648775500017> 2/);
     assert.match(text, /\[0\]\(https:\/\/x\.com\/intent\/tweet\?in_reply_to=123\)/);
     assert.match(text, /\[13\]\(https:\/\/x\.com\/intent\/retweet\?tweet_id=123\)/);
-    assert.match(text, /\[1 Quote Tweet\]\(https:\/\/x\.com\/alice\/status\/123\/quotes\)/);
+    assert.match(text, /\[1 Quote Tweet\]\(https:\/\/x\.com\/i\/status\/123\/quotes\)/);
   } finally {
     globalThis.fetch = originalFetch;
   }
@@ -1072,18 +1072,18 @@ test("profile timeline tabs request only the selected feed and omit parent tweet
   const env = {X_AUTH_4: "tabs-test", X_CT0_4: "tabs-test"};
   const base = "https://x.com.coolsite.cv/alice";
   const read = async (suffix) => JSON.stringify(getComponentEmbed(await (await handleRequest(discordRequest(base + suffix), env)).text()));
-  assert.doesNotMatch(await read(""), /profile timeline tweet/);
-  assert.deepEqual(calls, []);
+  assert.match(await read(""), /profile timeline tweet/);
+  assert.deepEqual(calls, ["UserTweets"]);
   assert.match(await read("/tweets"), /profile timeline tweet/);
   const replies = await read("/with_replies");
   assert.match(replies, /profile timeline reply/);
   assert.doesNotMatch(replies, /other user parent|profile timeline tweet/);
   const media = await read("/media");
   assert.match(media, /profile video tweet.*profile photo tweet/);
-  assert.deepEqual(calls, ["UserTweets", "UserRepliesTimeline", "UserPhotoTimeline", "UserVideoTimeline"]);
+  assert.deepEqual(calls, ["UserTweets", "UserTweets", "UserRepliesTimeline", "UserPhotoTimeline", "UserVideoTimeline"]);
 });
 
-test("lists and communities fetch tweets only for the requested feed tab", async () => {
+test("lists and communities include tweets on their base route and feed tab", async () => {
   const item = {rest_id: "123", legacy: {full_text: "Timeline example"}};
   const timeline = {instructions: [{entries: [{content: {itemContent: {tweet_results: {result: item}}}}]}]};
   for (const [type, operation, data, feed] of [
@@ -1097,8 +1097,8 @@ test("lists and communities fetch tweets only for the requested feed tab", async
     };
     const request = {type, id: "789"};
     const summary = await specializedPreview(request, {readQuery});
-    assert.deepEqual(calls, [operation]);
-    assert.equal(summary.optional.length, 0);
+    assert.deepEqual(calls, [operation, feed]);
+    assert.match(JSON.stringify(summary.optional), /Timeline example/);
     calls.length = 0;
     const tweets = await specializedPreview({...request, tab: "tweets"}, {readQuery});
     assert.deepEqual(calls, [operation, feed]);
@@ -1195,6 +1195,24 @@ test("generic X metadata gets the temporary failure preview", async (context) =>
   }]);
 });
 
+test("tweet text uses the full available budget before any translation is included", () => {
+  const tweet = {id_str: "123", user: {screen_name: "alice"}, text: "Original wording ".repeat(200)};
+  const url = "https://x.com/alice/status/123";
+  const untranslated = postComponentEmbed(tweet, "123", url);
+  const translated = postComponentEmbed({
+    ...tweet, translation: {text: "Translated wording ".repeat(40), language: "Spanish"},
+  }, "123", url);
+  assert.equal(JSON.parse(translated).component.components[0].content, JSON.parse(untranslated).component.components[0].content);
+  assert.doesNotMatch(translated, /Translated wording/);
+  assert.match(translated, /https:\/\/x\.com\/i\/status\/123/);
+
+  const requested = postComponentEmbed({
+    ...tweet, translation_only: true, translation: {text: "Translated wording ".repeat(200), language: "Spanish"},
+  }, "123", url);
+  assert.doesNotMatch(requested, /Original wording/);
+  assert.ok((requested.match(/Translated wording/g) ?? []).length > 40);
+});
+
 test("language selectors reuse matching Grok text, fetch another language, and skip the source language", async (context) => {
   const user = {rest_id: "3", core: {screen_name: "alice", name: "Alice"}};
   const focal = {
@@ -1231,7 +1249,10 @@ test("language selectors reuse matching Grok text, fetch another language, and s
   assert.match(await read("/Spanish"), /<:grok:\d+> Translated to Spanish\n-# Buenos días/);
   const english = await read("?en");
   assert.match(english, /<:globe:\d+> Translated to English\n-# Good morning/);
-  assert.doesNotMatch(english, /Buenos días/);
+  assert.doesNotMatch(english, /Buenos días|おはよう/);
+  const plain = await read("");
+  assert.match(plain, /おはよう/);
+  assert.match(plain, /Buenos días/);
   assert.doesNotMatch(await read("/ja"), /Translated|Good morning|Buenos días/);
   assert.deepEqual(calls, ["en"]);
 });

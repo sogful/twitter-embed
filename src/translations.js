@@ -24,6 +24,26 @@ export function translationName(code) {
 
 /*//////////////////////////////////////////////////////////////////////*/
 
+export async function applyPostTranslation(tweet, id, language, sessions) {
+  if (!language) return;
+  if (language === translationLanguage(tweet.lang)) {
+    tweet.translation = null;
+    return;
+  }
+  tweet.translation_only = true;
+  if (language !== translationLanguage(tweet.translation?.code ?? tweet.translation?.language)) {
+    tweet.translation = await fetchTranslation(sessions, tweet.id_str ?? id, language);
+  }
+  if (!tweet.translation) tweet.translation_unavailable = translationName(language);
+}
+
+export async function defaultPostTranslation(tweet, id, sessions, payload) {
+  const source = translationLanguage(tweet.lang);
+  if (tweet.translation || !source || /^en(?:-|$)/i.test(source) ||
+    !payload || new TextEncoder().encode(payload).byteLength > 2800) return null;
+  return fetchTranslation(sessions, tweet.id_str ?? id, "en");
+}
+
 export async function fetchTranslation(sessions, tweetid, language) {
   const code = translationLanguage(language);
   if (!sessions?.length || !/^\d{1,30}$/.test(tweetid ?? "") || !code) return null;

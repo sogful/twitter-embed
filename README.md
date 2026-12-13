@@ -40,7 +40,7 @@ a cloudflare worker that provides overly formatted (component v2) twitter embeds
 - other web intents<br>
   <sup>/intent/tweet *or* /share, /intent/tweet?in_reply_to=``id``, /intent/retweet?tweet_id=``id``, /intent/like?tweet_id=``id``, /intent/user *or* /intent/follow (screen_name/user_id)</sup>
 
-profile, list and community links show details by default, use a tweet tab to include up to five previews, depending on the discord embed limit. translations depend on availability.. <br>
+profile, list and community links show their details and tweet previews when space allows. tweets show the original text first and include a translation when it fits. a language suffix shows the translation on its own. <br>
 append /nitter, ?nitter, /guest, /anon or /anonymous to use nitter for the redirect and twitter links
 
 ### setting up scraping
