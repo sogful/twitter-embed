@@ -1,16 +1,16 @@
 <p align="center">
-<img src="logo.svg" width="200">
+<img src="assets/logo.svg" width="200">
 <h1 align="center">twitter embeds enhanced</h1>
 </p>
 
-a cloudflare worker that provides overly formatted (component v2) embeds for discord. MAYBE it's a bit too too overboard, but i personally like it <img src="lol.webp" width="18" align="center">
+a cloudflare worker that provides overly formatted (component v2) embeds for discord. MAYBE it's a bit too too overboard, but i personally like it <img src="assets/lol.webp" width="18" align="center">
 
 ## supported
 - tweets<br>
   <sup>
   /``user``/status/``id``, /``user``/statuses/``id``, /i/status/``id``, /i/web/status/``id``, /home?post_id=``id`` <br>
   \+ /photo/``num``, /video/``num`` on a status <br>
-  for replies: /replies, ?sort_replies=recency, likes, relevancy. <br>
+  for replies: /replies, ?sort_replies=recency, likes, relevancy <br>
   for other lists: /retweets, /reposts, /likes
   </sup>
 - articles<br>
@@ -18,7 +18,7 @@ a cloudflare worker that provides overly formatted (component v2) embeds for dis
 - accounts<br>
   <sup>
   /``user``, /@``user``, /i/user/``id`` <br>
-  \+ /about, /bio, /following, /followers, /verified_followers.
+  \+ /about, /bio, /following, /followers, /verified_followers
   </sup>
 - lists<br>
   <sup>/i/lists/``id``, /``user``/lists/``slug`` <br>
@@ -54,7 +54,7 @@ npm run check
 ```
 
 ### credits
-scraping powered by the one and only [emusks](https://emusks.tiago.zip/)! <br>
+documentation from the one and only [emusks](https://emusks.tiago.zip/)! <br>
 nitter links are powered by [ruf.st](https://ruf.st) <br>
 username history is powered by [memory.lol](https://memory.lol)
 
