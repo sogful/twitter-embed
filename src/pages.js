@@ -13,11 +13,13 @@ import {
   separator,
   smallText,
   textDisplay,
+  timelineMediaGallery,
   titleAction,
 } from "./embeds.js";
 import {EMOJI, emspace, cleanLocation, formatCount, formatDate, formatTextWithEntities, hasMediaWarning, linkedText, literalMarkdown, userBadges} from "./format.js";
 import {normalizeAbout, normalizeArticle, normalizeSpotlights, normalizeUser, timelineTweets} from "./normalize.js";
 import {profileImage} from "./profile.js";
+import {mediaTimelineTweets} from "./timelines.js";
 
 const usertabs = routes.usertabs;
 const adminbadge = EMOJI.admin1 + EMOJI.admin2;
@@ -310,6 +312,7 @@ async function communitypreview({id, tab}, readQuery) {
     members: "communityMembersQuery",
     moderators: "communityModeratorsQuery",
     about: "CommunityRulesQuery",
+    media: "communityTimelineMediaQuery",
   }[tab] ?? "communityTimelineQuery";
   const params = {communityId: id};
   const [data, body, moderatorData] = await Promise.all([
@@ -335,10 +338,15 @@ async function communitypreview({id, tab}, readQuery) {
   const description = value(community.description ?? community.core?.description);
   const image = banner(community);
   const members = countlabel(community.member_count, "Member", `https://x.com/i/communities/${id}/members`);
-  const required = [
-    image && mediaGallery([image]),
-    pageheading(2, title, [description, members && "-# " + members].filter(Boolean).join("\n"), titleAction("Join", join)),
-  ];
+  const heading = pageheading(2, title, [description, members && "-# " + members].filter(Boolean).join("\n"), titleAction("Join", join));
+  if (tab === "media") {
+    const tweets = await mediaTimelineTweets([[query, body]], readQuery, {...params, count: 20});
+    const gallery = timelineMediaGallery(tweets);
+    const unavailable = !body && textDisplay(smallText("Couldn't load media from twitter."));
+    return preview(title, description, image, [heading, gallery ?? unavailable]);
+  }
+
+  const required = [image && mediaGallery([image]), heading];
   if (tab === "about") {
     return preview(title, description, image, [...required, separator(), textDisplay(communityabout(community))]);
   }

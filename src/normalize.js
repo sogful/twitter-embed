@@ -365,8 +365,8 @@ export function normalizeTweet(tweet, fallbackId) {
   }) : legacyMedia;
   const quoted = get(tweet, "quoted_status_result.result") ?? get(tweet, "quoted_tweet_results.result") ??
     legacy.quoted_status_result?.result;
-  const retweeted = legacy.retweeted_status_result?.result ?? tweet.retweeted_status_result?.result ??
-    tweet.retweeted_tweet_results?.result;
+  const retweeted = legacy.retweeted_status_results?.result ?? legacy.retweeted_status_result?.result ??
+    tweet.retweeted_status_results?.result ?? tweet.retweeted_status_result?.result ?? tweet.retweeted_tweet_results?.result;
   const article = tweet.article?.article_results?.result;
   const card = parseCard(tweet.card);
   const notePivot = tweet.birdwatch_pivot;

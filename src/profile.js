@@ -114,13 +114,14 @@ function xProfileHandle(value) {
 
 /*//////////////////////////////////////////////////////////////////////*/
 
-export function profileDetails(user, {component = false} = {}) {
+export function profileBio(user) {
+  const entities = user?.entities?.description ?? user?.misc?.entities?.description;
+  return formatTextWithEntities(user?.description, entities, user?.resolved_links);
+}
+
+export function profileDetails(user, {component = false, bio = profileBio(user)} = {}) {
   if (!user) return "";
-  const lines = [];
-  const descriptionEntities =
-    user.entities?.description ?? user.misc?.entities?.description;
-  const description = formatTextWithEntities(user.description, descriptionEntities, user.resolved_links);
-  if (description) lines.push(description);
+  const lines = bio ? [bio] : [];
 
   const label = isAutomatedLabel(user) ? null : highlightedLabel(user);
   if (label) lines.push(label);

@@ -206,6 +206,20 @@
       "timelineuserbioautotranslationrelayprovider"
     ]
   },
+  "communityTimelineMediaQuery": {
+    "id": "rXQQI6u7BhQD6fDW1_zXZQ",
+    "providers": [
+      "xclientsfeaturesappviewerisloggedinrelayprovider",
+      "xclientsfeaturestranslationgroktranslatedpostenabledrelayprovider",
+      "replydownvoteenabledrelayprovider",
+      "postctafetchenabledrelayprovider",
+      "xclientsfeaturestweetcomponentsgrokanalyzepostrelayprovider",
+      "xclientsfeaturestranslationnoteautotranslationenabledrelayprovider",
+      "liveeventpostcontextenabledrelayprovider",
+      "xclientsfeaturestweetsportspostcontextenabledrelayprovider",
+      "timelineuserbioautotranslationrelayprovider"
+    ]
+  },
   "communityMembersQuery": {
     "id": "L2g68RhKFtA9zo19NfCfzA",
     "providers": [

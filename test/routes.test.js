@@ -437,17 +437,38 @@ test("a timeline skips a cut tweet with no usable excerpt and keeps photo-only p
   assert.equal(photo.accessory.media.url, "https://pbs.twimg.com/media/photo.jpg");
 });
 
-test("manual retweets attribute the source without repeating the displayed author", () => {
+test("manual retweets keep the retweeter separate from the original author", () => {
   const tweet = normalizeTweet({
     rest_id: "123",
     user: {name: "Cool guy!", screen_name: "cool"},
-    legacy: {full_text: "RT @Shinaxite_: didi"},
+    legacy: {full_text: "RT @Shinaxite_: didi", entities: {user_mentions: [{screen_name: "Shinaxite_", name: "Shinaxite"}]}},
   });
   const preview = compactPost(tweet);
-  assert.match(preview.content, /\[@Shinaxite_\]\(https:\/\/x\.com\/Shinaxite_\) retweeted/);
-  assert.equal(preview.content.match(/Cool guy/g)?.length, 1);
-  assert.doesNotMatch(preview.content, /reposted by|RT @/);
+  assert.match(preview.content, /\[@cool\]\(https:\/\/x\.com\/cool\) retweeted/);
+  assert.match(preview.content, /\*\*Shinaxite\*\* \[@Shinaxite_\]/);
+  assert.doesNotMatch(preview.content, /Cool guy|RT @/);
   assert.match(preview.content, /didi/);
+});
+
+test("list-style retweets read the original tweet from the plural legacy result", () => {
+  const tweet = normalizeTweet({
+    rest_id: "123",
+    user: {name: "Polt", screen_name: "PoltLeafs"},
+    legacy: {
+      full_text: "RT @Fortnite: Chat, Mastery Monday is BACK…",
+      retweeted_status_results: {result: {
+        rest_id: "456",
+        user: {name: "Fortnite", screen_name: "Fortnite"},
+        legacy: {full_text: "Chat, Mastery Monday is BACK tomorrow!"},
+      }},
+    },
+  });
+  const content = compactPost(tweet).content;
+  assert.match(content, /\[@PoltLeafs\]\(https:\/\/x\.com\/PoltLeafs\) retweeted/);
+  assert.match(content, /\*\*Fortnite\*\* \[@Fortnite\]/);
+  assert.match(content, /https:\/\/x\.com\/i\/status\/456/);
+  assert.match(content, /BACK tomorrow!/);
+  assert.doesNotMatch(content, /\[@Fortnite\]\(https:\/\/x\.com\/Fortnite\) retweeted/);
 });
 
 test("a community id resolves to a label above the author in full and compact tweets", async () => {
@@ -502,6 +523,32 @@ test("profile layouts keep media thumbnails when the full post metrics exceed th
     assert.ok(text.includes("[11](https://x.com/intent/retweet?tweet_id=" + id + ")"));
     assert.ok(text.includes("[12](https://x.com/intent/like?tweet_id=" + id + ")"));
   }
+});
+
+test("profile facts and the location spotlight keep priority when the biography nearly fills the embed", () => {
+  const user = {screen_name: "alice", description: "Biography ".repeat(510), location: "Profile location",
+    followers_count: 123, friends_count: 456, created_at: "2021-03-01"};
+  const profile = {
+    user, locationSpotlight: {address: "Spotlight address", url: "https://example.com"},
+    tweets: [{id_str: "123", user, text: "Optional timeline text"}],
+  };
+  const payload = profileComponentEmbed(profile, {username: "alice"});
+  const text = JSON.parse(payload).component.components.flatMap((item) => item.components ?? [item])
+    .map(({content}) => content ?? "").join("\n");
+  assert.ok(new TextEncoder().encode(payload).length <= 3000);
+  assert.match(text, /Spotlight address/);
+  assert.match(text, /123\*\* Followers/);
+  assert.match(text, /Profile location/);
+  assert.match(text, /Show more/);
+  assert.doesNotMatch(text, /Optional timeline text/);
+});
+
+test("a location widget remains visible after invisible address characters are removed", () => {
+  const payload = profileComponentEmbed({
+    user: {screen_name: "alice"}, locationSpotlight: {address: "𝅙\r\n ".repeat(90)},
+  }, {username: "alice"});
+  assert.match(payload, /\*\*Location\*\*/);
+  assert.doesNotMatch(payload, /𝅙/);
 });
 
 test("premium rich text uses twitter's character ranges and keeps raw markdown literal", () => {
@@ -1068,7 +1115,10 @@ test("profile timeline tabs request only the selected feed and omit parent tweet
       const tweet = item(id, "profile video tweet");
       tweet.legacy.extended_entities = {media: [{
         type: "video", media_url_https: `https://pbs.twimg.com/media/${id}.jpg`,
-        video_info: {variants: [{content_type: "video/mp4", url: `https://video.twimg.com/ext_tw_video/${id}.mp4`}]},
+        video_info: {duration_millis: 60000, variants: [
+          {content_type: "video/mp4", bitrate: 5000000, url: `https://video.twimg.com/ext_tw_video/large-${id}.mp4`},
+          {content_type: "video/mp4", bitrate: 832000, url: `https://video.twimg.com/ext_tw_video/${id}.mp4`},
+        ]},
       }]};
       return tweet;
     }),

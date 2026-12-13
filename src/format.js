@@ -349,7 +349,17 @@ export function displayedPostText(tweet) {
     translation?.resolved_links ?? tweet.resolved_links, true);
 }
 
+export function displayedTweet(tweet) {
+  if (!tweet || tweet.retweeting) return tweet?.retweeting ?? tweet;
+  const handle = tweet.manual_retweet;
+  if (!/^[a-z\d_]{1,15}$/i.test(handle ?? "")) return tweet;
+  const mention = tweet.entities?.user_mentions?.find?.((user) => user.screen_name?.toLowerCase() === handle.toLowerCase());
+  return {...tweet, user: {screen_name: handle, name: mention?.name}};
+}
+
 export function postDescription(tweet) {
+  const retweeter = tweet?.retweeting || tweet?.manual_retweet ? tweet.user?.screen_name : null;
+  tweet = displayedTweet(tweet);
   const user = tweet?.user;
   const username = user?.screen_name ?? user?.username;
   const postId = tweet?.id_str ?? tweet?.id;
@@ -367,17 +377,18 @@ export function postDescription(tweet) {
     minute: "2-digit",
   });
   const createdLink = created && postUrl ? linkedText(created, postUrl) : created;
-  const shown = tweet?.translation_only ? tweet : tweet?.retweeting?.translation_only ? tweet.retweeting : tweet;
-  const text = displayedPostText(shown);
+  const text = displayedPostText(tweet);
   const lines = [[name, ...badges].filter(hasValue).join(" "), createdLink].filter(hasValue);
 
   if (username && postUrl) lines.push(linkedText(`@${username}`, `https://x.com/${username}`));
   if (tweet?.in_reply_to_screen_name && /^[A-Za-z0-9_]{1,15}$/.test(tweet.in_reply_to_screen_name)) {
     lines.push(`Replying to ${linkedText(`@${tweet.in_reply_to_screen_name}`, `https://x.com/${tweet.in_reply_to_screen_name}`)}`);
   }
-  if (tweet?.retweeting) lines.push("Retweeted");
+  if (/^[a-z\d_]{1,15}$/i.test(retweeter ?? "")) {
+    lines.push(linkedText("@" + retweeter, "https://x.com/" + retweeter) + " retweeted");
+  }
   if (text) lines.push(text);
-  else if (shown?.translation_unavailable) lines.push("Translation to " + shown.translation_unavailable + " is unavailable.");
+  else if (tweet?.translation_unavailable) lines.push("Translation to " + tweet.translation_unavailable + " is unavailable.");
   const quoted = quoteLine(tweet);
   if (quoted) lines.push(quoted);
   const poll = pollLines(tweet?.poll);

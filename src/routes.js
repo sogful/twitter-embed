@@ -139,7 +139,7 @@ function parseXUrl(url) {
     if (/^\d{1,30}$/.test(third) && !fifth) {
       if (section === "article" && !tab) return {type: "article", id: third};
       const feed = timelineTab(tab, url);
-      if (section === "communities" && (!tab || feed || ["about", "members", "moderators", "join"].includes(tab))) {
+      if (section === "communities" && (!tab || feed || ["about", "members", "moderators", "join", "media"].includes(tab))) {
         return {type: "community", id: third, tab: tab === "join" ? undefined : feed ?? tab};
       }
       if (section === "lists" && (!tab || feed || ["members", "subscribers", "followers"].includes(tab))) {

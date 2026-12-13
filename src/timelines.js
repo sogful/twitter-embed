@@ -1,5 +1,55 @@
+import {timelineMediaGallery} from "./embeds.js";
 import {graphql} from "./graphql.js";
 import {timelineTweets} from "./normalize.js";
+
+/*//////////////////////////////////////////////////////////////////////*/
+
+function newestFirst(left, right) {
+  return right.id_str.length - left.id_str.length || right.id_str.localeCompare(left.id_str);
+}
+
+function bottomCursor(data) {
+  if (!data || typeof data !== "object") return null;
+  if (Array.isArray(data.instructions)) {
+    const entries = data.instructions.flatMap((instruction) => instruction.entries ?? [instruction.entry]);
+    return entries.map((entry) => entry?.content).find((content) =>
+      (content?.cursorType ?? content?.cursor_type) === "Bottom" && typeof content.value === "string")?.value ?? null;
+  }
+  for (const value of Object.values(data)) {
+    const cursor = bottomCursor(value);
+    if (cursor) return cursor;
+  }
+  return null;
+}
+
+export async function mediaTimelineTweets(pages, readQuery, variables, accept = () => true) {
+  const tweets = new Map();
+  const cursors = new Set();
+  let result = [];
+  for (let page = 0; page < 3 && pages.length; page++) {
+    const current = pages.map(([operation, timeline]) => {
+      const posts = timelineTweets(timeline).filter((tweet) => /^\d+$/.test(tweet.id_str) && accept(tweet));
+      for (const tweet of posts) {
+        if (!tweets.has(tweet.id_str)) tweets.set(tweet.id_str, tweet);
+      }
+      return {operation, cursor: bottomCursor(timeline), oldest: posts.sort(newestFirst).at(-1)};
+    });
+    result = [...tweets.values()].sort(newestFirst);
+    if (page === 2) break;
+
+    const next = current.flatMap(({operation, cursor, oldest}) => {
+      const key = operation + ":" + cursor;
+      if (!cursor || cursors.has(key)) return [];
+      const newer = oldest ? result.filter((tweet) => newestFirst(tweet, oldest) <= 0) : [];
+      if (timelineMediaGallery(newer)?.items.length >= 9) return [];
+      cursors.add(key);
+      return [[operation, cursor]];
+    });
+    pages = await Promise.all(next.map(async ([operation, cursor]) =>
+      [operation, await readQuery(operation, {...variables, cursor})]));
+  }
+  return result;
+}
 
 /*//////////////////////////////////////////////////////////////////////*/
 
@@ -11,8 +61,7 @@ function ownTweets(timelines, user) {
     if (!/^\d+$/.test(id ?? "") || seen.has(id) || tweet.user?.screen_name?.toLowerCase() !== handle) return false;
     seen.add(id);
     return true;
-  }).sort((left, right) => right.id_str.length - left.id_str.length ||
-    right.id_str.localeCompare(left.id_str));
+  }).sort(newestFirst);
 }
 
 function xmlText(text) {
@@ -103,9 +152,12 @@ export async function profileTimeline(user, tab, sessions, readTweet, readFallba
   const variables = {screenName: user.screen_name, count, userId: user.id_str,
     includePromotedContent: false, withVoice: true, withV2Timeline: true};
   if (tab === "media") {
+    const params = {...variables, count: 20};
     const feeds = await Promise.all(["UserPhotoTimeline", "UserVideoTimeline"]
-      .map((operation) => query(operation, {...variables, count: 20})));
-    return feeds.some(Boolean) ? ownTweets(feeds, user) : null;
+      .map(async (operation) => [operation, await query(operation, params)]));
+    if (!feeds.some(([, timeline]) => timeline)) return null;
+    const handle = user.screen_name.toLowerCase();
+    return mediaTimelineTweets(feeds, query, params, (tweet) => tweet.user?.screen_name?.toLowerCase() === handle);
   }
   if (tab === "replies") {
     const timeline = await query("UserRepliesTimeline", variables);

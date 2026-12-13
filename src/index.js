@@ -804,7 +804,7 @@ async function postPage(target, currentUrl, env) {
   ]);
   Object.assign(shown, counts);
   if (stock) enrichedTweet.stock = stock;
-  const displayName = user?.name ?? (username ? `@${username}` : "twitter tweet");
+  const displayName = shown.user?.name ?? (username ? `@${username}` : "twitter tweet");
   const title = `${displayName} on twitter`;
   const description = postDescription(enrichedTweet) || title;
   const originalUrl = postOriginalUrl(tweet, id);
@@ -819,8 +819,8 @@ async function postPage(target, currentUrl, env) {
     pageHtml({
       title,
       description,
-      image: postImage(enrichedTweet) ?? profileImage(user),
-      twitterImage: postImage(enrichedTweet) ?? profileImage(user),
+      image: postImage(shown) ?? profileImage(shown.user),
+      twitterImage: postImage(shown) ?? profileImage(shown.user),
       currentUrl,
       originalUrl,
       componentEmbed,

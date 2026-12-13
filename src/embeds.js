@@ -3,6 +3,7 @@ import {
   cleanLocation,
   dmcaPlaceholder,
   displayedPostText,
+  displayedTweet,
   emspace,
   formatCount,
   formatDate,
@@ -19,6 +20,7 @@ import {
   profileAffiliation,
   profileAutomation,
   profileBanner,
+  profileBio,
   profileDetails,
   profileImage,
 } from "./profile.js";
@@ -133,7 +135,16 @@ function postMediaUnavailable(tweet) {
   });
 }
 
-function postMediaUrls(tweet, card = [], includeFallback = true) {
+function pickMp4(variants, duration, compact) {
+  const videos = variants.filter((variant) => (variant.content_type ?? variant.type) === "video/mp4")
+    .sort((left, right) => (right.bitrate ?? 0) - (left.bitrate ?? 0));
+  if (!compact || !(duration > 0)) return videos[0];
+  const bytes = 8_000_000;
+  return videos.find(({bitrate}) => bitrate > 0 && bitrate * duration / 8000 <= bytes) ??
+    videos.filter(({bitrate}) => bitrate > 0).at(-1) ?? videos[0];
+}
+
+function postMediaUrls(tweet, card = [], {includeFallback = true, compactVideo = false} = {}) {
   const details = postMediaDetails(tweet);
   const removed = new Map(details.filter((media) => media.media_url_https && dmcaPlaceholder(media))
     .map((media) => [media.media_url_https, dmcaPlaceholder(media)]));
@@ -145,10 +156,7 @@ function postMediaUrls(tweet, card = [], includeFallback = true) {
       continue;
     }
     if (media.type === "video" || media.type === "animated_gif") {
-      const variants = media.video_info?.variants ?? [];
-      const mp4 = variants
-        .filter((variant) => variant.content_type === "video/mp4")
-        .sort((left, right) => (right.bitrate ?? 0) - (left.bitrate ?? 0))[0];
+      const mp4 = pickMp4(media.video_info?.variants ?? [], media.video_info?.duration_millis, compactVideo);
       if (mp4?.url) urls.push(mp4.url);
       else if (media.media_url_https) urls.push(media.media_url_https);
     } else if (media.media_url_https) {
@@ -160,9 +168,7 @@ function postMediaUrls(tweet, card = [], includeFallback = true) {
   const video = details.find((media) => media.type === "video" || media.type === "animated_gif");
   const removedVideo = removed.get(videoPoster) ?? dmcaPlaceholder(video);
   const videoVariants = removedVideo ? [] : tweet?.video?.variants ?? [];
-  const bestVideo = videoVariants
-    .filter((variant) => variant.type === "video/mp4" || variant.content_type === "video/mp4")
-    .sort((left, right) => (right.bitrate ?? 0) - (left.bitrate ?? 0))[0];
+  const bestVideo = pickMp4(videoVariants, video?.video_info?.duration_millis, compactVideo);
   if (bestVideo?.src ?? bestVideo?.url) urls.push(bestVideo.src ?? bestVideo.url);
   else if (removedVideo || videoPoster) urls.push(removedVideo ?? videoPoster);
 
@@ -196,7 +202,8 @@ function profileSpotlights(profile) {
   if (location && typeof location === "object") {
     const lines = ["**Location**"];
     const url = safeLink(location.url ?? location.website);
-    const address = typeof location.address === "string" ? cleanLocation(location.address) : "";
+    const configuredAddress = typeof location.address === "string" ? location.address : "";
+    const address = cleanLocation(configuredAddress);
     if (url) lines.push(`-# ${url}`);
     if (address) lines.push(smallText(address));
     const status = typeof location.status === "string" ? location.status.trim() : "";
@@ -205,7 +212,7 @@ function profileSpotlights(profile) {
       lines.push(`-# ${status ? `**${status}**` : ""}${status && hours ? " · " : ""}${hours}`);
     }
     const image = safeSpotlightMediaUrl(location.imageUrl ?? location.image);
-    if (url || address || status || hours || image) {
+    if (url || configuredAddress || status || hours || image) {
       components.push(section(lines.join("\n"), image));
     }
   }
@@ -325,16 +332,16 @@ function profileHeader(user, target) {
   return lines.join("\n");
 }
 
-function profileMediaGallery(tweets) {
+export function timelineMediaGallery(tweets, limit = 9) {
   const items = new Map();
   for (const tweet of tweets) {
-    for (const url of postMediaUrls(tweet, [], false)) {
+    for (const url of postMediaUrls(tweet, [], {includeFallback: false, compactVideo: true})) {
       const item = items.get(url) ?? {media: {url}};
       if (hasMediaWarning(tweet)) item.spoiler = true;
       items.set(url, item);
     }
   }
-  return {type: 12, items: [...items.values()].slice(0, 9)};
+  return items.size ? {type: 12, items: [...items.values()].slice(0, limit)} : null;
 }
 
 export function profileComponentEmbed(profile, target, color) {
@@ -342,35 +349,46 @@ export function profileComponentEmbed(profile, target, color) {
   const banner = safeMediaUrl(profileBanner(user));
   const avatar = safeMediaUrl(profileImage(user));
   const username = user?.screen_name ?? user?.username ?? target.username;
-  const header = section(
-    [profileHeader(user, target), profileDetails(user, {component: true})].filter(Boolean).join("\n"),
+  const bio = profileBio(user);
+  const title = profileHeader(user, target);
+  const facts = profileDetails(user, {component: true, bio: ""});
+  const header = (body) => section(
+    [title, body, facts].filter(Boolean).join("\n"),
     avatar,
     username ? `@${username}'s profile picture` : undefined,
   );
   const required = [];
 
   if (banner && target.tab !== "media") required.push(mediaGallery([banner], username ? `@${username}'s banner` : "Profile banner"));
-  required.push(header);
+  const headerIndex = required.push(header(bio)) - 1;
   if (!user && target.username) {
     required.push(textDisplay(`No public profile details were returned for @${target.username}.`));
   }
 
-  const optional = [];
   const spotlights = profileSpotlights(profile);
-  if (spotlights.length) optional.push([separator(), spotlights[0]], ...spotlights.slice(1));
+  if (spotlights.length) required.push(separator(), ...spotlights);
   if (profile?.timelineUnavailable) {
     const label = target.tab === "media" ? "media" : target.tab === "replies" ? "replies" : "tweets";
     required.push(textDisplay(smallText("Couldn't load " + label + " from twitter.")));
   }
   const posts = profile?.tweets ?? [];
+  const account = accountUrl(user, target);
+  const render = (media, length) => {
+    required[headerIndex] = header(length ? limitedText(bio, length, account) : "");
+    return serializePayload([...required, media], color, target.guest);
+  };
+  const biolength = Array.from(bio).length;
   if (target.tab === "media") {
-    const gallery = profileMediaGallery(posts);
-    const account = accountUrl(user, target);
-    const identity = textDisplay(profileHeader(user, target));
-    while (gallery.items.length && !serializePayload([identity, gallery], color, target.guest)) {
+    const gallery = timelineMediaGallery(posts);
+    while (gallery?.items.length) {
+      const fitted = fitPayload((length) => render(gallery, length), 0, biolength);
+      if (fitted) return fitted.payload;
       gallery.items.pop();
     }
-    return createPayload([...required, gallery.items.length && gallery], [], color, account, target.guest);
+  }
+  if (target.tab === "media" || !serializePayload(required, color, target.guest)) {
+    return fitPayload((length) => render(null, length), 0, biolength)?.payload ??
+      createPayload(required, [], color, account, target.guest);
   }
   let thread = [];
   for (const options of [
@@ -379,10 +397,10 @@ export function profileComponentEmbed(profile, target, color) {
   ]) {
     const previews = profilePostComponents(posts, options);
     thread = previews.length ? [[separator(), previews[0]], ...previews.slice(1)] : [];
-    const payload = serializePayload([...required, ...optional, ...thread], color, target.guest);
+    const payload = serializePayload([...required, ...thread], color, target.guest);
     if (payload) return payload;
   }
-  return createPayload(required, [...optional, ...thread], color, accountUrl(user, target), target.guest);
+  return createPayload(required, thread, color, account, target.guest);
 }
 
 /*//////////////////////////////////////////////////////////////////////*/
@@ -463,7 +481,7 @@ function postNotice(tweet) {
 }
 
 function repostText(tweet) {
-  const handle = tweet.retweeting ? tweetHandle(tweet) : tweet.manual_retweet;
+  const handle = tweet.retweeting || tweet.manual_retweet ? tweetHandle(tweet) : null;
   return /^[A-Za-z0-9_]{1,15}$/.test(handle ?? "")
     ? `${EMOJI.retweets} ${linkedText("@" + handle, "https://x.com/" + handle)} retweeted` : "";
 }
@@ -570,7 +588,7 @@ export function compactPost(tweet, {
   heading, metrics = true, mediaLinks = false, maxLength = 180, thumbnail = true, subtext = true, requireBody = false, quoted = false,
   omitAccountLabelsFor,
 } = {}) {
-  const shown = tweet?.retweeting ?? tweet;
+  const shown = displayedTweet(tweet);
   if (shown?.__typename === "TweetTombstone") {
     return textDisplay(postTombstone(shown, postUrl(shown)).map(({content}) => content).join("\n"));
   }
@@ -732,7 +750,7 @@ function postDetails(tweet, url) {
 }
 
 function fullPost(tweet, id, originalUrl, maxLength, mediaLimit, translationLength = 0, translateNote = false) {
-  const shown = tweet.retweeting ?? tweet;
+  const shown = displayedTweet(tweet);
   const url = postUrl(tweet, id) ?? safeLink(originalUrl);
   const repost = repostText(tweet);
   if (shown.__typename === "TweetTombstone") {
@@ -741,7 +759,6 @@ function fullPost(tweet, id, originalUrl, maxLength, mediaLimit, translationLeng
   const spoiler = hasMediaWarning(shown);
   const card = shown.article?.title ? articleComponents(shown.article, postUrl(shown) ?? url, spoiler) : linkCard(shown);
   const ownMedia = postMediaUrls(shown, card).slice(0, mediaLimit);
-  const details = tweet.retweeting ? {...shown, created_at: tweet.created_at ?? shown.created_at} : tweet;
   return [
     repost && textDisplay(smallText(repost)),
     section(postHeader(shown, maxLength, postUrl(shown) ?? url), safeMediaUrl(profileImage(shown.user))),
@@ -752,7 +769,7 @@ function fullPost(tweet, id, originalUrl, maxLength, mediaLimit, translationLeng
     ...quotePreview(shown),
     ...card,
     notePreview(shown, postUrl(shown) ?? url, translateNote),
-    ...postDetails(details, url),
+    ...postDetails(shown, postUrl(shown) ?? url),
   ].filter(Boolean);
 }
 
@@ -777,7 +794,7 @@ function fitPayload(build, start, end) {
 export function postComponentEmbed(tweet, id, originalUrl, color, conversation = {}, guest = false) {
   if (!tweet) return createPayload([textDisplay("This tweet is unavailable on twitter.")], [], color);
   if (tweet.__typename === "TweetTombstone") return createPayload(postTombstone(tweet, originalUrl), [], color, originalUrl, guest);
-  const shown = tweet.retweeting ?? tweet;
+  const shown = displayedTweet(tweet);
   const unavailable = postMediaUnavailable(shown);
   if (!tweet.user && !tweet.id_str && !tweet.id && !tweet.created_at) {
     return createPayload(
@@ -835,7 +852,7 @@ export function postComponentEmbed(tweet, id, originalUrl, color, conversation =
   const shownurl = postUrl(shown) ?? url;
   const essential = [
     section(postHeader(shown, 320, shownurl), safeMediaUrl(profileImage(shown.user))),
-    ...postDetails(shown, url),
+    ...postDetails(shown, shownurl),
   ];
   return createPayload(unavailable ? fullPost(tweet, id, originalUrl, 320, 1) : essential, [],
     color, originalUrl, guest);
