@@ -272,10 +272,9 @@ export function userBadges(user) {
 
 /*//////////////////////////////////////////////////////////////////////*/
 
-function postMetric(value, emoji, url) {
-  if (!hasValue(value)) return null;
-  const count = formatCount(value);
-  if (count === null) return null;
+function postMetric(value, emoji, url, label) {
+  const count = formatCount(value) ?? (url ? label : null);
+  if (count == null) return null;
   return `${emoji} ${linkedText(count, url)}`;
 }
 
@@ -388,21 +387,23 @@ export function postDescription(tweet) {
       replies,
       Number(replies) > 0 ? EMOJI.repliesColored : EMOJI.replies,
       postId ? `https://x.com/intent/tweet?in_reply_to=${postId}` : null,
+      "Reply",
     ),
     postMetric(
       retweets,
       Number(retweets) > 0 ? EMOJI.retweetsColored : EMOJI.retweets,
       postId ? `https://x.com/intent/retweet?tweet_id=${postId}` : null,
+      "Retweet",
     ),
     postMetric(
       likes,
       Number(likes) > 0 ? EMOJI.likesColored : EMOJI.likes,
       postId ? `https://x.com/intent/like?tweet_id=${postId}` : null,
+      "Like",
     ),
     postMetric(
       views,
       Number(views) > 0 ? EMOJI.viewsColored : EMOJI.views,
-      postUrl ? postUrl + "/analytics" : null,
     ),
     quotes != null ? `Quotes ${formatCount(quotes)}` : null,
     bookmarks != null ? `Bookmarks ${formatCount(bookmarks)}` : null,

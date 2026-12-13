@@ -103,7 +103,7 @@ export function affiliationHandles(...values) {
 
 function affiliationLabels(user) {
   const fields = [user.affiliates_highlighted_label, user.identity_profile_labels_highlighted_label];
-  return fields.flatMap((field) => [field?.label, field?.labels].flat().filter(Boolean));
+  return fields.flatMap((field) => [field?.label, field?.label?.auxiliary_user_labels, field?.labels].flat().filter(Boolean));
 }
 
 function userAffiliations(user) {
@@ -115,6 +115,34 @@ function userAffiliations(user) {
     user.about_profile?.affiliate_username, links);
 }
 
+function professionalId(professional) {
+  const id = professional?.rest_id ?? professional?.id_str ?? professional?.id;
+  if (/^\d{1,30}$/.test(id ?? "")) return String(id);
+  if (typeof id !== "string") return null;
+  try {
+    return atob(id).match(/^Professional:(\d{1,30})$/)?.[1] ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export function profilePageIdentity(html, username) {
+  if (!username) return null;
+  for (const [, payload] of html.matchAll(/\bvalue:("(?:\\.|[^"\\])*")/g)) {
+    if (!payload.startsWith('"{\\"data\\":{\\"user_result_by_screen_name\\":')) continue;
+    try {
+      const data = JSON.parse(JSON.parse(payload));
+      const result = data?.data?.user_result_by_screen_name?.result;
+      if (!result?.identity_profile_labels_highlighted_label && !result?.professional) continue;
+      const user = normalizeUser(result);
+      if (user?.screen_name?.toLowerCase() === username.toLowerCase()) return user;
+    } catch {
+      continue;
+    }
+  }
+  return null;
+}
+
 export function normalizeUser(user) {
   if (!user || typeof user !== "object") return null;
   if (user.result && !user.core && !user.legacy) return normalizeUser(user.result);
@@ -123,7 +151,9 @@ export function normalizeUser(user) {
   const highlighted = user.highlighted_label ?? legacy.highlighted_label ??
     affiliationLabels(user).find((label) => /^automated$/i.test(label.description ?? ""));
   const labelType = labelFromVerification(user) || highlighted?.user_label_type || highlighted?.userLabelType;
-  const categories = (user.professional?.category ?? user.professional?.categories ?? [])
+  const professional = user.professional ?? legacy.professional;
+  const professionalid = professionalId(professional);
+  const categories = (professional?.category ?? professional?.categories ?? [])
     .map((category) => category?.name ?? category)
     .filter((category) => typeof category === "string" && category);
   const label = accountLabel(user.parody_commentary_fan_label ?? legacy.parody_commentary_fan_label ??
@@ -152,7 +182,7 @@ export function normalizeUser(user) {
     friends_count: user.relationship_counts?.following ?? legacy.friends_count,
     statuses_count: user.tweet_counts?.tweets ?? user.statuses_count ?? legacy.statuses_count,
     entities: {...user.entities, ...legacy.entities, ...user.profile_bio?.entities},
-    ...(categories.length ? { professional: { categories } } : {}),
+    ...(categories.length || professionalid ? {professional: {categories, id_str: professionalid}} : {}),
     account_label: label,
     parody: label === "parody",
     locked_notice: user.account_lock?.message ?? user.account_warning?.text ?? null,

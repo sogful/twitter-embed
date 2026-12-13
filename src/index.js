@@ -13,6 +13,7 @@ import {
   normalizeSpotlights,
   normalizeTweet,
   normalizeUser,
+  profilePageIdentity,
   timelineTweets,
   tweetConversation,
 } from "./normalize.js";
@@ -325,7 +326,7 @@ function xProfileData(html, username) {
     if (match[1] === "!0" || match[1] === "true") return true;
     if (match[1] === "!1" || match[1] === "false") return false;
     if (match[1] === "null") return null;
-    return Number(match[1]);
+    return name === "restId" ? match[1] : Number(match[1]);
   };
 
   return {
@@ -340,6 +341,7 @@ function xProfileData(html, username) {
     isBlueVerified: readField("isBlueVerified"),
     location: readField("location"),
     name: readField("name"),
+    restId: readField("restId"),
     screenName: readField("screenName"),
     tweets: readField("tweets"),
     verifiedType: readField("verifiedType"),
@@ -447,8 +449,9 @@ function parseXProfilePage(html, target) {
     typeof source?.affiliateLabelDescription === "string"
       ? source.affiliateLabelDescription
       : undefined;
-  const affiliations = /\bautomated\b/i.test(affiliateLabelDescription ?? "")
-    ? [] : affiliationHandles(source?.affiliateLabelUrl);
+  const relayed = profilePageIdentity(html, username);
+  const affiliations = affiliationHandles(relayed?.affiliations,
+    /\bautomated\b/i.test(affiliateLabelDescription ?? "") ? null : source?.affiliateLabelUrl);
   const highlightedDescription = affiliations.length ? undefined : affiliateLabelDescription;
 
   if (!title && !description && !avatar) {
@@ -458,6 +461,8 @@ function parseXProfilePage(html, target) {
   return {
     user: {
       ...(username ? { screen_name: username } : {}),
+      id_str: source?.restId ?? relayed?.id_str,
+      ...(relayed?.professional ? {professional: relayed.professional} : {}),
       ...(source?.name || identity?.[1] ? { name: source?.name || identity[1] } : {}),
       ...(description ? { description } : {}),
       ...(avatar ? { profile_image_url_https: avatar } : {}),
@@ -715,7 +720,14 @@ async function profilePage(target, currentUrl, env) {
   const user = profile.user;
   if (!user) throw new UpstreamError("twitter did not return this profile", 404);
   if (user.protected) profile.tweets = [];
-  await Promise.all([unfurlPreviewLinks(profile), fillCommunityNames(profile.tweets ?? [], communityQuery(env))]);
+  const affiliations = user.affiliations?.length === 1 && user.screen_name
+    ? fetchXProfilePage({username: user.screen_name}).then(({user: publicuser}) =>
+      affiliationHandles(user.affiliations, publicuser?.affiliations)).catch(() => user.affiliations)
+    : user.affiliations;
+  const [handles] = await Promise.all([
+    affiliations, unfurlPreviewLinks(profile), fillCommunityNames(profile.tweets ?? [], communityQuery(env)),
+  ]);
+  if (handles?.length) user.affiliations = handles;
   const username = user?.screen_name ?? target.username;
   const title = profileTitle(user, username, target.userId);
   const description =
@@ -827,8 +839,8 @@ function unavailablePostResponse(tweet, target, currentUrl) {
 /*//////////////////////////////////////////////////////////////////////*/
 
 function previewResponse(preview, currentUrl, originalUrl, guest) {
-  const {required, optional, ...metadata} = preview;
-  const componentEmbed = createPayload(required, optional, null, originalUrl, guest);
+  const {required, optional, footer, ...metadata} = preview;
+  const componentEmbed = createPayload(required, optional, null, originalUrl, guest, footer);
   return htmlResponse(pageHtml({...metadata, currentUrl, originalUrl, componentEmbed, guest}));
 }
 
@@ -863,7 +875,7 @@ async function specializedPage(target, currentUrl, originalUrl, env) {
   const readProfile = async (username) => {
     try {
       const {user} = await fetchXProfilePage({username});
-      return user?.created_at && user.screen_name?.toLowerCase() === username.toLowerCase() ? user : null;
+      return (user?.created_at || user?.id_str) && user.screen_name?.toLowerCase() === username.toLowerCase() ? user : null;
     } catch {
       return null;
     }
@@ -930,6 +942,10 @@ export async function handleRequest(request, env = {}) {
   if (url.pathname === "/health") {
     const response = new Response("ok", { headers: { "Content-Type": "text/plain; charset=utf-8" } });
     return request.method === "HEAD" ? new Response(null, response) : response;
+  }
+  if (url.pathname === "/" && !url.searchParams.get("url") &&
+    !/^\d{1,30}$/.test(url.searchParams.get("post_id") ?? "") && env.ASSETS) {
+    return env.ASSETS.fetch(request);
   }
   const target = resolveTarget(url);
   if (!target) {

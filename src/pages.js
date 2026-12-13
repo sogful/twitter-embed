@@ -163,11 +163,13 @@ async function aboutpreview(target, readQuery, readHistory, readProfile, readCon
   ]);
   const result = userresult(aboutdata);
   const about = normalizeAbout(aboutdata);
-  const user = normalizeUser(userresult(userdata)) ?? normalizeUser(result);
+  const aboutuser = normalizeUser(result);
+  const user = normalizeUser(userresult(userdata)) ?? aboutuser;
+  const professional = user?.professional?.id_str ?? aboutuser?.professional?.id_str;
 
   const published = user?.created_at ?? result?.core?.created_at;
   const publishedDate = date(published, true);
-  const profile = publishedDate ? null : await readProfile?.(target.username);
+  const profile = publishedDate && user?.id_str && professional ? null : await readProfile?.(target.username);
   const title = `About @${user?.screen_name ?? profile?.screen_name ?? target.username}`;
   const created = publishedDate || (profile?.created_at_precision === "month"
     ? formatDate(profile.created_at, {month: "long", year: "numeric"})
@@ -196,9 +198,16 @@ async function aboutpreview(target, readQuery, readHistory, readProfile, readCon
     history.length && textDisplay(`${EMOJI.history} Username history\n${smallText(history.join("\n"))}`),
     contact.length && textDisplay(`${EMOJI.email} Contact info\n${smallText(contact.map(literalMarkdown).join("\n"))}`),
   ];
-  return preview(title, lines.join("\n"), image, [
-    section(["## " + markdownLabel(title), ...lines].join("\n"), image),
-  ], optional);
+  const id = [user?.id_str, result?.rest_id, profile?.id_str].find((id) => /^\d{1,30}$/.test(id ?? ""));
+  const professionalid = [professional, profile?.professional?.id_str]
+    .find((id) => /^\d{1,30}$/.test(id ?? ""));
+  const footer = id ? [textDisplay(`${EMOJI.id} ID: ${id}${professionalid ? "\n-# Professional ID: " + professionalid : ""}`)] : [];
+  return {
+    ...preview(title, lines.join("\n"), image, [
+      section(["## " + markdownLabel(title), ...lines].join("\n"), image),
+    ], optional),
+    footer,
+  };
 }
 
 /*//////////////////////////////////////////////////////////////////////*/

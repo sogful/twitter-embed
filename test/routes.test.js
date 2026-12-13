@@ -8,7 +8,7 @@ import {
   profileComponentEmbed,
 } from "../src/embeds.js";
 import { handleRequest, parseSyndicationProfile, resolveTarget } from "../src/index.js";
-import { normalizeTweet, normalizeUser } from "../src/normalize.js";
+import { normalizeTweet, normalizeUser, profilePageIdentity } from "../src/normalize.js";
 import { specializedPreview } from "../src/pages.js";
 import { fillCommunityNames } from "../src/communities.js";
 
@@ -468,6 +468,11 @@ test("profile layouts keep media thumbnails when the full post metrics exceed th
   const text = component.components.flatMap((item) => item.components ?? [item]).map((item) => item.content).join("\n");
   assert.match(text, /Here\n-# There/);
   assert.doesNotMatch(text, /𝅙/);
+  for (const id of ["123", "456"]) {
+    assert.ok(text.includes("[10](https://x.com/intent/tweet?in_reply_to=" + id + ")"));
+    assert.ok(text.includes("[11](https://x.com/intent/retweet?tweet_id=" + id + ")"));
+    assert.ok(text.includes("[12](https://x.com/intent/like?tweet_id=" + id + ")"));
+  }
 });
 
 test("premium rich text uses twitter's character ranges and keeps raw markdown literal", () => {
@@ -531,6 +536,19 @@ test("standalone article links use the referenced post to build the preview", as
   };
   const {component} = JSON.parse(postComponentEmbed(post, "456", "https://x.com/alice/status/456"));
   assert.deepEqual(component.components.filter(({type}) => type === 12).flatMap(({items}) => items.map(({media}) => media.url)), [image]);
+});
+
+test("missing tweet counts leave the main actions available", () => {
+  const tweet = {id_str: "123", text: "A tweet", view_count: 80};
+  const compact = compactPost(tweet, {metrics: "essential"}).content;
+  const full = postComponentEmbed(tweet, "123", "https://x.com/i/web/status/123");
+  for (const [label, path] of [["Reply", "tweet?in_reply_to="], ["Retweet", "retweet?tweet_id="], ["Like", "like?tweet_id="]]) {
+    const action = "[" + label + "](https://x.com/intent/" + path + "123)";
+    assert.ok(compact.includes(action));
+    assert.ok(full.includes(action));
+  }
+  assert.match(full, /80 Views/);
+  assert.doesNotMatch(full, /\/analytics/);
 });
 
 test("long post text preserves blank lines and restricted metrics use dimmed icons", () => {
@@ -690,6 +708,42 @@ test("profile requests render Discord metadata with a color sampled from the ban
   } finally {
     globalThis.fetch = originalFetch;
   }
+});
+
+test("desktop profile data includes auxiliary affiliate badges and professional IDs", () => {
+  const cache = (result) => "value:" + JSON.stringify(JSON.stringify({
+    data: {user_result_by_screen_name: {result}},
+  }));
+  const profile = {core: {screen_name: "alice"}, rest_id: "123"};
+  const html = [
+    cache(profile),
+    cache({
+      ...profile,
+      identity_profile_labels_highlighted_label: {label: {
+        url: {url: "https://twitter.com/first"},
+        auxiliary_user_labels: [{url: {url: "https://twitter.com/second"}}],
+      }},
+      professional: {id: btoa("Professional:1982851152346787845")},
+    }),
+  ].join(",");
+  const user = profilePageIdentity(html, "Alice");
+  assert.deepEqual(user.affiliations, ["first", "second"]);
+  assert.equal(user.professional.id_str, "1982851152346787845");
+  assert.equal(profilePageIdentity(html, "bob"), null);
+});
+
+test("root serves the README without intercepting the existing url alias", async () => {
+  const asset = new Response("<main>readme</main>");
+  const env = {ASSETS: {fetch: () => asset}};
+  const base = "https://pawx.eu.cc/";
+  assert.equal(await handleRequest(new Request(base), env), asset);
+  const response = await handleRequest(new Request(base + "?url=https://x.com/alice"), env);
+  assert.equal(response.status, 302);
+  assert.equal(response.headers.get("location"), "https://x.com/alice");
+  const tweet = await handleRequest(new Request(base + "alice/status/123"), env);
+  assert.equal(tweet.headers.get("location"), "https://x.com/alice/status/123");
+  const post = await handleRequest(new Request(base + "?post_id=123"), env);
+  assert.equal(post.headers.get("location"), "https://x.com/?post_id=123");
 });
 
 test("profile and tweet previews list distinct affiliation handles without a standalone badge name", () => {
@@ -880,7 +934,8 @@ test("post requests supplement missing syndication counts without replacing valu
     assert.ok(component.components.some((child) => child.type === 9));
     const text = JSON.stringify(component);
     assert.match(text, /\[[^\]]*Dec 10, 2026\]\(https:\/\/x\.com\/alice\/status\/123\)/);
-    assert.match(text, /\[80 Views\]\(https:\/\/x\.com\/alice\/status\/123\/analytics\)/);
+    assert.match(text, / · 80 Views/);
+    assert.doesNotMatch(body, /\/analytics/);
     assert.match(text, /<:bookmark:1580600648775500017> 2/);
     assert.match(text, /\[0\]\(https:\/\/x\.com\/intent\/tweet\?in_reply_to=123\)/);
     assert.match(text, /\[13\]\(https:\/\/x\.com\/intent\/retweet\?tweet_id=123\)/);
@@ -948,7 +1003,11 @@ test("removed bio routes get a local notice", async () => {
 
 test("about previews show matching username history and self-published contact details", async () => {
   const target = {type: "about-user", username: "alice", originalUrl: "https://x.com/alice/about"};
-  const user = {rest_id: "123", core: {name: "Alice", screen_name: "alice"}};
+  const user = {
+    rest_id: "123",
+    core: {name: "Alice", screen_name: "alice"},
+    professional: {rest_id: "1982851152346787845"},
+  };
   const spotlights = {user_result_by_screen_name: {result: {profilemodules: {v1: [
     {profile_module: {__typename: "AboutModule", data: {contact_info: {email: "hello@example.com", phone: "+1 67 6767 6767"}}}},
   ]}}}};
@@ -961,6 +1020,7 @@ test("about previews show matching username history and self-published contact d
   });
   assert.match(result.optional[0].content, /Username history\n-# old_alice: 2020-01-02\n-# alice: 2021-02-03 - 2025-02-03$/);
   assert.match(result.optional[1].content, /Contact info\n-# hello@example.com\n-# \+1 67 6767 6767$/);
+  assert.equal(result.footer[0].content, "<:id:1581708274858721461> ID: 123\n-# Professional ID: 1982851152346787845");
 
   const fallback = await specializedPreview(target, {
     readQuery: () => ({user: {result: user}}),
@@ -973,8 +1033,11 @@ test("about previews show matching username history and self-published contact d
   });
   assert.deepEqual(absent.optional.filter(Boolean), []);
 
-  const empty = await specializedPreview(target, {readQuery: () => ({user: {result: user}})});
+  const empty = await specializedPreview(target, {
+    readQuery: () => ({user: {result: {...user, professional: null}}}),
+  });
   assert.deepEqual(empty.optional.filter(Boolean), []);
+  assert.equal(empty.footer[0].content, "<:id:1581708274858721461> ID: 123");
 });
 
 test("about requests can use public profile details when the about query is unavailable", async (context) => {

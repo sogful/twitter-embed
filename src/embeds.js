@@ -260,13 +260,15 @@ function serializePayload(components, color, guest = false) {
   return new TextEncoder().encode(json).byteLength <= MAX_PAYLOAD_BYTES ? json : null;
 }
 
-export function createPayload(required, optional = [], color, originalUrl, guest = false) {
+export function createPayload(required, optional = [], color, originalUrl, guest = false, footer = []) {
   const components = structuredClone(required.flat().filter(Boolean));
+  const ending = structuredClone(footer.filter(Boolean));
   const extras = optional.filter(Boolean);
-  let serialized = serializePayload([...components, ...extras], color, guest);
+  const render = () => serializePayload([...components, ...extras, ...ending], color, guest);
+  let serialized = render();
   while (!serialized && extras.length) {
     extras.pop();
-    serialized = serializePayload([...components, ...extras], color, guest);
+    serialized = render();
   }
   const texts = components.flatMap((child) => textDisplays(child)).map((display) => ({
     display, original: display.content, limit: Array.from(display.content).length,
@@ -277,7 +279,7 @@ export function createPayload(required, optional = [], color, originalUrl, guest
     if (!longest) break;
     longest.limit = Math.max(16, longest.limit - 120);
     longest.display.content = limitedText(longest.original, longest.limit, originalUrl);
-    serialized = serializePayload(components, color, guest);
+    serialized = render();
   }
   return serialized ?? serializePayload([textDisplay("twitter preview")], color);
 }
@@ -343,7 +345,8 @@ export function profileComponentEmbed(profile, target, color) {
   const posts = profile?.tweets ?? [];
   let thread = [];
   for (const options of [
-    {mediaLinks: true}, {maxLength: 100}, {maxLength: 70}, {maxLength: 55, omitAccountLabelsFor: username},
+    {mediaLinks: true}, {maxLength: 100}, {maxLength: 70, metrics: "essential"},
+    {maxLength: 55, omitAccountLabelsFor: username, metrics: "essential"},
   ]) {
     const previews = profilePostComponents(posts, options);
     thread = previews.length ? [[separator(), previews[0]], ...previews.slice(1)] : [];
@@ -487,19 +490,21 @@ function postMetrics(tweet, includeViews, style) {
   const id = tweet?.id_str ?? tweet?.id;
   const intent = /^\d{1,30}$/.test(String(id)) ? "https://x.com/intent/" : "";
   const values = [
-    ["reply", EMOJI.replies, EMOJI.repliesDisabled, tweet?.reply_count ?? tweet?.stats?.replies, "tweet?in_reply_to="],
-    ["retweet", EMOJI.retweets, EMOJI.retweetsDisabled, tweet?.retweet_count ?? tweet?.stats?.retweets, "retweet?tweet_id="],
-    ["like", EMOJI.likes, EMOJI.likesDisabled, tweet?.favorite_count ?? tweet?.stats?.likes, "like?tweet_id="],
-    ["bookmark", EMOJI.bookmark, EMOJI.bookmarkDisabled, tweet?.bookmark_count ?? tweet?.stats?.bookmarks],
+    ["reply", EMOJI.replies, EMOJI.repliesDisabled, tweet?.reply_count ?? tweet?.stats?.replies, "Reply", "tweet?in_reply_to="],
+    ["retweet", EMOJI.retweets, EMOJI.retweetsDisabled, tweet?.retweet_count ?? tweet?.stats?.retweets, "Retweet", "retweet?tweet_id="],
+    ["like", EMOJI.likes, EMOJI.likesDisabled, tweet?.favorite_count ?? tweet?.stats?.likes, "Like", "like?tweet_id="],
   ];
-  if (includeViews) values.splice(3, 0, ["views", EMOJI.views, null, postViews(tweet)]);
-  return values.map(([action, emoji, disabled, value, path]) => {
+  if (style !== "essential") {
+    if (includeViews) values.push(["views", EMOJI.views, null, postViews(tweet)]);
+    values.push(["bookmark", EMOJI.bookmark, EMOJI.bookmarkDisabled, tweet?.bookmark_count ?? tweet?.stats?.bookmarks, "Bookmark"]);
+  }
+  return values.map(([action, emoji, disabled, value, label, path]) => {
     const locked = tweet?.restricted_actions?.includes(action);
     if (style === "restricted" && !locked) return "";
-    const count = formatCount(value);
-    if (locked) return `${disabled ?? emoji}${count === null ? "" : " " + count}`;
-    if (count === null) return "";
-    const url = action === "views" ? analyticsUrl(postUrl(tweet)) : intent && path ? intent + path + id : null;
+    const count = formatCount(value) ?? label;
+    if (count == null) return "";
+    if (locked) return `${disabled ?? emoji} ${count}`;
+    const url = intent && path ? intent + path + id : null;
     return `${emoji} ${linkedText(count, url)}`;
   }).filter(Boolean)
     .join("    ");
@@ -668,15 +673,11 @@ function postHeader(tweet, maxLength, originalUrl) {
   ].filter(Boolean).join("\n");
 }
 
-function analyticsUrl(url) {
-  return url ? url + "/analytics" : null;
-}
-
 function postDetails(tweet, url) {
   const views = postViews(tweet);
   const count = views == null ? null : new Intl.NumberFormat("en").format(Number(views));
   const location = typeof tweet.location === "string" ? markdownLabel(tweet.location) : "";
-  const dated = [postTimestamp(tweet, url, true), count && count !== "NaN" ? linkedText(count + " Views", analyticsUrl(url)) : "", location]
+  const dated = [postTimestamp(tweet, url, true), count && count !== "NaN" ? count + " Views" : "", location]
     .filter(Boolean).join(" · ");
   const quotes = tweet.quote_count ?? tweet.stats?.quotes;
   const retweets = tweet.retweet_count ?? tweet.stats?.retweets;
@@ -737,8 +738,8 @@ export function postComponentEmbed(tweet, id, originalUrl, color, conversation =
   const ancestors = (conversation.ancestors ?? []).slice(-(9 - replies.length));
   const bodyLength = Array.from(formatPostText(tweet.retweeting ?? tweet)).length;
   for (const [maxLength, mediaLimit, contextLimit, thumbnail, metrics] of [
-    [1400, 10, 180, true], [850, 4, 90, true], [550, 2, 55, false], [320, 1, 36, false],
-    [260, 1, 32, false], [200, 0, 30, false],
+    [1400, 10, 180, true, true], [850, 4, 90, true, true], [550, 2, 55, false, "essential"],
+    [320, 1, 36, false, "essential"], [260, 1, 32, false, "essential"], [200, 0, 30, false, "essential"],
   ]) {
     const compact = (item) => compactPost(item, {maxLength: contextLimit, thumbnail, metrics, requireBody: true});
     const previous = ancestors.map(compact);
@@ -765,7 +766,7 @@ export function postComponentEmbed(tweet, id, originalUrl, color, conversation =
   }
 
   const main = fullPost(tweet, id, originalUrl, 320, 1);
-  const compact = (item) => compactPost(item, {maxLength: 70, thumbnail: false, requireBody: true});
+  const compact = (item) => compactPost(item, {maxLength: 70, thumbnail: false, metrics: "essential", requireBody: true});
   const previous = ancestors.map(compact).filter(Boolean);
   const following = replies.map(compact).filter(Boolean);
   while (previous.length || following.length) {
