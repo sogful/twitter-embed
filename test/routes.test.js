@@ -543,12 +543,12 @@ test("profile facts and the location spotlight keep priority when the biography 
   assert.doesNotMatch(text, /Optional timeline text/);
 });
 
-test("a location widget remains visible after invisible address characters are removed", () => {
+test("a location widget keeps two spacer lines for an invisible multiline address", () => {
   const payload = profileComponentEmbed({
     user: {screen_name: "alice"}, locationSpotlight: {address: "𝅙\r\n ".repeat(90)},
   }, {username: "alice"});
-  assert.match(payload, /\*\*Location\*\*/);
-  assert.doesNotMatch(payload, /𝅙/);
+  const {components} = JSON.parse(payload).component;
+  assert.equal(components.at(-1).content, "**Location**\n-# 𝅙\n-# 𝅙");
 });
 
 test("premium rich text uses twitter's character ranges and keeps raw markdown literal", () => {
@@ -1031,7 +1031,9 @@ test("post requests supplement missing syndication counts without replacing valu
     assert.match(text, /<:bk:1580600648775500017> 2/);
     assert.match(text, /\[0\]\(https:\/\/x\.com\/intent\/tweet\?in_reply_to=123\)/);
     assert.match(text, /\[13\]\(https:\/\/x\.com\/intent\/retweet\?tweet_id=123\)/);
-    assert.match(text, /\[1 Quote Tweet\]\(https:\/\/x\.com\/i\/status\/123\/quotes\)\u2003\[13 Retweets\]/);
+    const details = component.components.find(({content}) => content?.includes("80 Views"));
+    assert.match(details.content, /\]\(https:\/\/x\.com\/i\/status\/123\) · \[1 Quote Tweet\]\(https:\/\/x\.com\/i\/status\/123\/quotes\) · \[13 Retweets\]\(https:\/\/x\.com\/i\/status\/123\/retweets\) · 80 Views$/);
+    assert.equal(component.components.filter(({type}) => type === 14).length, 1);
   } finally {
     globalThis.fetch = originalFetch;
   }

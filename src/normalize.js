@@ -425,6 +425,7 @@ export function normalizeTweet(tweet, fallbackId) {
     reply_to: replyTo,
     reply_text_start: replyTextStart,
     text_display_end: (note?.text ? note.display_text_range : legacy.display_text_range)?.[1],
+    text_incomplete: !note?.text && Boolean(tweet.note_tweet || legacy.truncated),
     quoting: quoted ? normalizeTweet(quoted, legacy.quoted_status_id_str) : null,
     retweeting: retweeted ? normalizeTweet(retweeted) : null,
     manual_retweet: !retweeted ? text.match(/^RT\s+@([a-z\d_]{1,15})(?=[:\s]|$)/i)?.[1] ?? null : null,

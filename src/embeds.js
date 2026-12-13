@@ -10,6 +10,7 @@ import {
   formatPostText,
   formatTextWithEntities,
   hasMediaWarning,
+  isPartialPost,
   limitNewlines,
   linkedText,
   literalMarkdown,
@@ -206,6 +207,10 @@ function profileSpotlights(profile) {
     const address = cleanLocation(configuredAddress);
     if (url) lines.push(`-# ${url}`);
     if (address) lines.push(smallText(address));
+    else if (configuredAddress.includes("\u{1d159}")) {
+      const rows = /[\r\n\u2028\u2029]/.test(configuredAddress) ? 2 : 1;
+      lines.push(smallText(Array(rows).fill("\u{1d159}").join("\n")));
+    }
     const status = typeof location.status === "string" ? location.status.trim() : "";
     const hours = typeof location.hours === "string" ? location.hours.trim() : "";
     if (status || hours) {
@@ -502,7 +507,7 @@ function replyContext(tweet) {
 
 function postBody(tweet, maxLength, url) {
   if (tweet.translation_only) return postTranslationText(tweet, url, maxLength);
-  const body = limitedText(formatPostText(tweet), maxLength, url);
+  const body = limitedPostText(tweet, formatPostText(tweet), maxLength, url);
   const raw = tweet?.full_text ?? tweet?.text ?? "";
   const visible = Array.from(raw).slice(tweet?.reply_text_start ?? 0, tweet?.text_display_end).join("").normalize();
   const emoji = /\p{Regional_Indicator}{2}|[#*\d]\ufe0f?\u20e3|\p{Extended_Pictographic}\ufe0f?\p{Emoji_Modifier}?(?:\u200d\p{Extended_Pictographic}\ufe0f?\p{Emoji_Modifier}?)*/gu;
@@ -513,6 +518,14 @@ function postBody(tweet, maxLength, url) {
 
 function articleUrl(article, fallbackUrl) {
   return /^\d{1,30}$/.test(String(article?.id)) ? "https://x.com/i/article/" + article.id : fallbackUrl;
+}
+
+function limitedPostText(tweet, text, length, url) {
+  const body = limitedText(text, length, url);
+  if (body !== text || !isPartialPost(tweet)) return body;
+  const content = text.replace(/(?:…|\\?\.\\?\.\\?\.)$/, "").trimEnd();
+  const destination = safeLink(url);
+  return content + "…" + (destination ? " " + linkedText("Show more", destination) : "");
 }
 
 export function limitedText(value, length, originalUrl) {
@@ -599,7 +612,7 @@ export function compactPost(tweet, {
   const caption = [identity, date].filter(Boolean).join(" · ");
   const text = formatPostText(shown) || (!quoted && shown.article?.title
     ? linkedText(shown.article.title, articleUrl(shown.article, postUrl(shown))) : "");
-  const body = limitedText(text, maxLength, postUrl(shown));
+  const body = limitedPostText(shown, text, maxLength, postUrl(shown));
   if (requireBody && text && body !== text) {
     const visible = body.replace(/… \[Show more\]\([^)]+\)$/, "").replace(/\[([^\]]+)\]\([^)]+\)/g, "$1");
     const words = visible.match(/[\p{L}\p{N}]+/gu)?.length ?? 0;
@@ -731,19 +744,18 @@ function postDetails(tweet, url) {
   const views = postViews(tweet);
   const count = views == null ? null : new Intl.NumberFormat("en").format(Number(views));
   const location = typeof tweet.location === "string" ? markdownLabel(tweet.location) : "";
-  const dated = [postTimestamp(tweet, url, true), count && count !== "NaN" ? count + " Views" : "", location]
-    .filter(Boolean).join(" · ");
   const quotes = tweet.quote_count ?? tweet.stats?.quotes;
   const retweets = tweet.retweet_count ?? tweet.stats?.retweets;
-  const summary = [
-    Number(quotes) > 0 ? linkedText(`${formatCount(quotes)} Quote Tweet${Number(quotes) === 1 ? "" : "s"}`, url + "/quotes") : "",
-    Number(retweets) > 0 ? linkedText(`${formatCount(retweets)} Retweet${Number(retweets) === 1 ? "" : "s"}`, url + "/retweets") : "",
-  ].filter(Boolean);
+  const dated = [
+    postTimestamp(tweet, url, true),
+    url && Number(quotes) > 0 ? linkedText(`${formatCount(quotes)} Quote Tweet${Number(quotes) === 1 ? "" : "s"}`, url + "/quotes") : "",
+    url && Number(retweets) > 0 ? linkedText(`${formatCount(retweets)} Retweet${Number(retweets) === 1 ? "" : "s"}`, url + "/retweets") : "",
+    count && count !== "NaN" ? count + " Views" : "",
+    location,
+  ].filter(Boolean).join(" · ");
   const metrics = postMetrics(tweet, false);
   return [
     dated ? textDisplay(smallText(dated)) : null,
-    summary.length ? separator() : null,
-    summary.length ? textDisplay(smallText(summary.join(emspace))) : null,
     metrics ? separator() : null,
     metrics ? textDisplay(smallText(metrics)) : null,
   ].filter(Boolean);

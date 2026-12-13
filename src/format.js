@@ -162,6 +162,10 @@ export function formatTextWithEntities(value, entities, resolved = {}, literal =
   return limitNewlines(formatted + segment(position, text.length)).trim();
 }
 
+export function isPartialPost(tweet) {
+  return tweet?.text_incomplete ?? Boolean(tweet?.truncated || (tweet?.note_tweet?.id && !tweet.note_tweet.text));
+}
+
 export function formatPostText(tweet) {
   const entities = tweet?.entities ?? {};
   const resolved = tweet?.resolved_links;

@@ -23,6 +23,7 @@ import {fillPublicProfileReplies, profileTimeline} from "./timelines.js";
 import {applyPostTranslation, defaultPostTranslation} from "./translations.js";
 import { unfurlPreviewLinks } from "./unfurl.js";
 import { metadataPreview, missingPreview, specializedPreview, unavailablePreview } from "./pages.js";
+import {supplementPost} from "./postfallback.js";
 import {
   dominantColorFromImage,
   postDescription,
@@ -151,39 +152,6 @@ async function fetchTweet(id, env) {
     console.warn("Authenticated twitter post lookup failed:", error?.message ?? error);
   }
   return fetchSyndicationTweet(id);
-}
-
-async function fetchMissingPostCounts(tweet) {
-  const id = String(tweet.id_str ?? tweet.id ?? "");
-  if (!/^\d{1,30}$/.test(id) || tweet.__typename === "TweetTombstone" || tweet.user?.protected) return {};
-  const fields = Object.entries({
-    reply_count: "replies",
-    retweet_count: "retweets",
-    favorite_count: "likes",
-    view_count: "views",
-    bookmark_count: "bookmarks",
-    quote_count: "quotes",
-  }).filter(([field, name]) => tweet[field] == null && tweet.stats?.[name] == null &&
-    (name !== "views" || tweet.views?.count == null));
-  if (!fields.length) return {};
-
-  try {
-    const bytes = await fetchFromX("https://api.fxtwitter.com/status/" + id, {
-      accept: "application/json",
-      maxBytes: TWEET_MAX_BYTES,
-      cacheTtl: 300,
-      timeoutMs: 2_000,
-      serviceName: "FxTwitter",
-    });
-    const record = JSON.parse(new TextDecoder().decode(bytes)).tweet;
-    if (String(record?.id) !== id || record.author?.protected) return {};
-    return Object.fromEntries(fields.flatMap(([field, name]) => {
-      const count = record[name];
-      return Number.isSafeInteger(count) && count >= 0 ? [[field, count]] : [];
-    }));
-  } catch {
-    return {};
-  }
 }
 
 async function fetchConversation(target, tweet, env) {
@@ -795,14 +763,15 @@ async function postPage(target, currentUrl, env) {
     user,
   };
   const shown = enrichedTweet.retweeting ?? enrichedTweet;
-  const [stock, counts] = await Promise.all([
+  const [stock] = await Promise.all([
     fetchStock(enrichedTweet, env),
-    fetchMissingPostCounts(shown),
+    supplementPost(shown, fetchFromX, TWEET_MAX_BYTES).then((fields) => {
+      Object.assign(shown, fields);
+      return unfurlPreviewLinks(enrichedTweet, conversation.ancestors, conversation.replies);
+    }),
     target.language && applyPostTranslation(shown, id, target.language, loadSessions(env)),
-    unfurlPreviewLinks(enrichedTweet, conversation.ancestors, conversation.replies),
     fillCommunityNames([enrichedTweet, ...(conversation.ancestors ?? []), ...(conversation.replies ?? [])], communityQuery(env)),
   ]);
-  Object.assign(shown, counts);
   if (stock) enrichedTweet.stock = stock;
   const displayName = shown.user?.name ?? (username ? `@${username}` : "twitter tweet");
   const title = `${displayName} on twitter`;
