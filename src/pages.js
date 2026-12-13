@@ -1,3 +1,4 @@
+import routes from "../assets/routes.json" with {type: "json"};
 import {
   actionRow,
   articleComponents,
@@ -11,28 +12,16 @@ import {
   smallText,
   textDisplay,
   titleAction,
-} from "./component-embeds.js";
+} from "./embeds.js";
 import {EMOJI, formatCount, formatDate, formatTextWithEntities, hasMediaWarning, linkedText, literalMarkdown, userBadges} from "./format.js";
 import {normalizeAbout, normalizeArticle, normalizeSpotlights, normalizeUser, timelineTweets} from "./normalize.js";
 import {profileImage} from "./profile.js";
 
-const usertabs = {
-  followers: ["Followers", "followersQuery", true],
-  following: ["Following", "followingQuery", true],
-  verified_followers: ["Verified Followers", "verifiedFollowersQuery", true],
-  retweeters: ["Retweets", "Retweeters"],
-  retweets: ["Retweets", "Retweeters"],
-  reposts: ["Retweets", "Retweeters"],
-  likes: ["Likes", "Favoriters"],
-};
+const usertabs = routes.usertabs;
+const adminbadge = EMOJI.admin1 + EMOJI.admin2;
+const modbadge = EMOJI.mod1 + EMOJI.mod2;
+const rulebadges = [EMOJI.rule1, EMOJI.rule2, EMOJI.rule3];
 
-const adminbadge = "<:admin1:1580635985069473862><:admin2:1580635981999243295>";
-const modbadge = "<:mod1:1580635978819702784><:mod2:1580635976982597702>";
-const rulebadges = [
-  "<:rule1:1580633503010394283>",
-  "<:rule2:1580633500716114102>",
-  "<:rule3:1580633498463502379>",
-];
 const dateformat = new Intl.DateTimeFormat("en", {
   month: "long",
   day: "2-digit",
@@ -99,7 +88,7 @@ function flaggedpage(type) {
   const title = conferences ? "Conferences" : "Branded Likes Preview";
   const flag = conferences ? "rweb_conf_dev_enabled" : "branded_like_preview_enabled";
   const description = "You must have the flag " + "``" + flag + "`` set to ``true`` to view this page.";
-  const heading = conferences ? "## <:twitter:1580714581058125865> " : "# ";
+  const heading = conferences ? `## ${EMOJI.twitter} ` : "# ";
   return preview(title, description, null, [textDisplay(heading + title + "\n" + description)]);
 }
 
@@ -118,7 +107,7 @@ async function chatpreview(target, pageMetadata) {
     ? `${inviter} has invited you to join ${name}`
     : value(data?.description) || value(data?.welcomeMessage) || "Join the group chat on X.";
   const lines = [
-    "## <:joinchat:1580885898789265418> " + markdownLabel(name) + titleAction("Join Chat", target.originalUrl),
+    `## ${EMOJI.joinchat} ` + markdownLabel(name) + titleAction("Join Chat", target.originalUrl),
     members !== null && `-# ${members} ${members === "1" ? "member" : "members"}`,
     "-# " + description,
   ].filter(Boolean);
@@ -172,8 +161,8 @@ async function aboutpreview(target, readQuery, readHistory, readProfile, readCon
     created && `${EMOJI.joinDate} Date joined\n-# ${created}`,
     about?.basedIn && `${EMOJI.location} Account based in\n-# ${about.basedIn}`,
     location && `${EMOJI.location} Profile location\n${smallText(literalMarkdown(location))}`,
-    changes > 0 && `<:mention:1580694325472268410> ${changes} username ${changes === 1 ? "change" : "changes"}${changed ? "\n-# Last on " + changed : ""}`,
-    about?.source && `<:globe2:1580694328139841606> Connected via\n-# ${about.source}`,
+    changes > 0 && `${EMOJI.mention} ${changes} username ${changes === 1 ? "change" : "changes"}${changed ? "\n-# Last on " + changed : ""}`,
+    about?.source && `${EMOJI.globe2} Connected via\n-# ${about.source}`,
   ].filter(Boolean);
   const image = profileImage(user) ?? profileImage(profile);
   const history = usernameHistory(historydata, user?.id_str ? user : profile).slice(0, 30);
@@ -193,6 +182,8 @@ async function aboutpreview(target, readQuery, readHistory, readProfile, readCon
     section(["## " + markdownLabel(title), ...lines].join("\n"), image),
   ], optional);
 }
+
+/*//////////////////////////////////////////////////////////////////////*/
 
 function userentries(data, limit = 10) {
   const users = [];
@@ -276,8 +267,8 @@ function communityabout(community) {
   return [
     "### Community Info",
     value(community.description ?? community.core?.description),
-    "<:users:1580631279899254794> Only members can post.",
-    "<:globe:1580631276799656166> **All Communities are publicly visible.**",
+    `${EMOJI.users} Only members can post.`,
+    `${EMOJI.globe} **All Communities are publicly visible.**`,
     jointext && "-# " + jointext,
     (created || creator) && `-# ${EMOJI.joinDate} Created${created ? " " + created : ""}${creator ? ` by [**@${creator}**](https://x.com/${creator})` : ""}`,
     rules.length && "### Rules",
@@ -333,10 +324,12 @@ async function communitypreview({id, tab}, readQuery) {
     metrics: false,
     requireBody: true,
     heading: tweet.pinned || pinned.has(String(tweet.id_str))
-      ? "<:pinned:1580334518039085266> Pinned by Community mods" : undefined,
+      ? `${EMOJI.pinned} Pinned by Community mods` : undefined,
   })).filter(Boolean);
   return preview(title, description, image, required, posts.map((post) => [separator(), post]));
 }
+
+/*//////////////////////////////////////////////////////////////////////*/
 
 async function twitterlist({id, slug, username, tab}, readQuery) {
   const data = id
@@ -382,6 +375,8 @@ async function userlist({tab, id, username}, readQuery) {
   if (isprofile && normalizeUser(userresult(account))?.protected) return null;
   return data ? listusers(title, userentries(data), {showbio: isprofile}) : null;
 }
+
+/*//////////////////////////////////////////////////////////////////////*/
 
 async function articlepreview(target, readQuery, readTweet) {
   const data = await readQuery("ArticleByEntityIdQuery", {articleEntityId: target.id});

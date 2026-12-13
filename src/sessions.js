@@ -17,6 +17,8 @@ function firstEnv(env, keys) {
   return "";
 }
 
+/*//////////////////////////////////////////////////////////////////////*/
+
 export function loadSessions(env = {}) {
   const sessions = [];
   const legacySlots = new Set();
@@ -46,7 +48,6 @@ export function loadSessions(env = {}) {
         }
       }
     } catch {
-      // Keep older Worker secrets usable when the bundle is invalid.
     }
   }
 

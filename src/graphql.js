@@ -1,4 +1,4 @@
-import { X_QUERIES } from "./x-queries.js";
+import X_QUERIES from "../assets/queries.json" with {type: "json"};
 
 const WEB_BEARER =
   "AAAAAAAAAAAAAAAAAAAAANRILgAAAAAAnNwIzUejRCOuH5E6I8xnZz4puTs%3D1Zv7ttfk8LF81IUq16cHjhLTvJu4FA33AGWWjCpTnA";
@@ -29,6 +29,8 @@ export function resetSessionRotation() {
   rotation = 0;
   cooledUntil.clear();
 }
+
+/*//////////////////////////////////////////////////////////////////////*/
 
 export async function graphql(sessions, name, variables, { timeoutMs = 3_500 } = {}) {
   const query = X_QUERIES[name];

@@ -61,6 +61,8 @@ export function markdownLabel(value) {
   return String(value ?? "").replace(/([\\`*_{}\[\]()#+\-.!|~])/g, "\\$1");
 }
 
+/*//////////////////////////////////////////////////////////////////////*/
+
 export function textDisplay(content) {
   return { type: 10, content: neutralizeMentions(limitNewlines(content)) };
 }
@@ -109,6 +111,8 @@ export function actionRow(buttons) {
 export function separator() {
   return { type: 14, divider: true, spacing: 1 };
 }
+
+/*//////////////////////////////////////////////////////////////////////*/
 
 function postMediaUrls(tweet, card = []) {
   const details = [
@@ -212,6 +216,8 @@ function profileSpotlights(profile) {
   return components;
 }
 
+/*//////////////////////////////////////////////////////////////////////*/
+
 function countComponents(component) {
   let count = 1;
   for (const child of component.components ?? []) count += countComponents(child);
@@ -263,6 +269,8 @@ export function createPayload(required, optional = [], color, originalUrl, guest
   }
   return serialized ?? serializePayload([textDisplay("X preview")], color);
 }
+
+/*//////////////////////////////////////////////////////////////////////*/
 
 function accountUrl(user, target) {
   const username = user?.screen_name ?? user?.username ?? target.username;
@@ -432,6 +440,8 @@ function postViews(tweet) {
   return tweet?.view_count ?? tweet?.views?.count ?? tweet?.stats?.views;
 }
 
+/*//////////////////////////////////////////////////////////////////////*/
+
 function postMetrics(tweet, includeViews, style) {
   const id = tweet?.id_str ?? tweet?.id;
   const intent = /^\d{1,30}$/.test(String(id)) ? "https://x.com/intent/" : "";
@@ -510,6 +520,8 @@ export function compactPost(tweet, {
   return section(content, image, undefined, hasMediaWarning(shown));
 }
 
+/*//////////////////////////////////////////////////////////////////////*/
+
 function translationText(translation, resolved, originalUrl) {
   if (!translation?.text) return "";
   const language = translation.language ? ` to ${markdownLabel(translation.language)}` : "";
@@ -579,6 +591,8 @@ function notePreview(tweet, originalUrl) {
     translationText(note.translation, tweet.resolved_links, url),
   ].filter(Boolean).join("\n"));
 }
+
+/*//////////////////////////////////////////////////////////////////////*/
 
 function postHeader(tweet, maxLength, originalUrl) {
   const handle = tweetHandle(tweet);
@@ -718,6 +732,9 @@ export function postComponentEmbed(tweet, id, originalUrl, color, conversation =
   ];
   return serializePayload(main, color, guest) ?? createPayload(essential, [], color, originalUrl, guest);
 }
+
+/*//////////////////////////////////////////////////////////////////////*/
+
 export function intentComponentEmbed(target) {
   const labels = {
     tweet: "Write a post",

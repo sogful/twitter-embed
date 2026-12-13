@@ -5,7 +5,7 @@ import { EMOJI, postDescription, userBadges } from "../src/format.js";
 import { handleRequest } from "../src/index.js";
 import { normalizeTweet, normalizeUser, timelineTweets, tweetConversation } from "../src/normalize.js";
 import { loadSessions } from "../src/sessions.js";
-import { resetSessionRotation } from "../src/x-graphql.js";
+import { resetSessionRotation } from "../src/graphql.js";
 
 test("session loader accepts quoted hyphenated and underscored token pairs", () => {
   const sessions = loadSessions({

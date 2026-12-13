@@ -42,6 +42,8 @@ function profileStats(user, component) {
   return values;
 }
 
+/*//////////////////////////////////////////////////////////////////////*/
+
 function externalWebsite(user, component) {
   const entity = user?.entities?.url?.urls?.[0];
   const website = entity?.unwound_url ?? entity?.expanded_url ?? user?.url;
@@ -107,6 +109,8 @@ function xProfileHandle(value) {
   }
 }
 
+/*//////////////////////////////////////////////////////////////////////*/
+
 export function profileDetails(user, {component = false} = {}) {
   if (!user) return "";
   const lines = [];
@@ -146,6 +150,8 @@ export function profileDetails(user, {component = false} = {}) {
   return lines.join("\n");
 }
 
+/*//////////////////////////////////////////////////////////////////////*/
+
 export function profileAutomation(user) {
   if (!isAutomatedLabel(user)) return null;
   const label = user?.highlighted_label ?? user?.highlightedLabel;
@@ -175,6 +181,8 @@ export function profileAffiliation(user) {
     ? `Affiliated with [@${handle}](https://x.com/${handle})`
     : null;
 }
+
+/*//////////////////////////////////////////////////////////////////////*/
 
 export function profileDescription(user, tweets = []) {
   if (!user) return "";

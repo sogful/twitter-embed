@@ -1,7 +1,10 @@
+import routes from "../assets/routes.json" with {type: "json"};
+import {UpstreamError, errorResponse, htmlResponse, isDiscordPreviewRequest, pageHtml} from "./html.js";
 import { Image } from "imagescript";
-import { guestLink, normalizedUsername, resolveTarget, xEquivalentUrl } from "./routes.js";
+import { normalizedUsername, resolveTarget, xEquivalentUrl } from "./routes.js";
 
 export { resolveTarget } from "./routes.js";
+export {UpstreamError} from "./html.js";
 import {
   normalizeAbout,
   normalizeStock,
@@ -12,12 +15,11 @@ import {
   tweetConversation,
 } from "./normalize.js";
 import { loadSessions } from "./sessions.js";
-import { graphql } from "./x-graphql.js";
+import { graphql } from "./graphql.js";
 import { unfurlPreviewLinks } from "./unfurl.js";
-import { metadataPreview, missingPreview, specializedPreview, unavailablePreview } from "./page-previews.js";
+import { metadataPreview, missingPreview, specializedPreview, unavailablePreview } from "./pages.js";
 import {
   dominantColorFromImage,
-  escapeHtml,
   postDescription,
   postImage,
 } from "./format.js";
@@ -26,7 +28,7 @@ import {
   intentComponentEmbed,
   postComponentEmbed,
   profileComponentEmbed,
-} from "./component-embeds.js";
+} from "./embeds.js";
 import {
   profileBanner,
   profileDescription,
@@ -37,18 +39,8 @@ import {
 const TWEET_MAX_BYTES = 1_000_000;
 const PROFILE_MAX_BYTES = 4_000_000;
 const BANNER_MAX_BYTES = 2_000_000;
-const pageHosts = new Set(["x.com", "www.x.com", "help.x.com", "legal.x.com", "twitter.com", "help.twitter.com"]);
-const TWEET_TOKEN_FEATURES =
-  "tfw_timeline_list:;tfw_tweet_edit_backend:on;tfw_refsrc_session:on;tfw_fosnr_soft_interventions_enabled:on;tfw_mixed_media_15897:treatment;tfw_experiments_cookie_expiration:1209600;tfw_show_birdwatch_pivots_enabled:on;tfw_duplicate_scribes_to_settings:on;tfw_use_profile_image_shape_enabled:on;tfw_video_hls_dynamic_manifests_15082:true_bitrate;tfw_tweet_edit_frontend:on";
-
-export class UpstreamError extends Error {
-  constructor(message, status, retryAfter = null) {
-    super(message);
-    this.name = "UpstreamError";
-    this.status = status;
-    this.retryAfter = retryAfter;
-  }
-}
+const pageHosts = new Set(routes.pagehosts);
+const TWEET_TOKEN_FEATURES = routes.syndication;
 
 function tweetToken(tweetId) {
   return ((Number(tweetId) / 1e15) * Math.PI)
@@ -115,6 +107,8 @@ async function fetchFromX(url, {
   }
   return readLimited(response, maxBytes);
 }
+
+/*//////////////////////////////////////////////////////////////////////*/
 
 async function fetchAuthenticatedTweet(id, env) {
   const sessions = loadSessions(env);
@@ -220,6 +214,8 @@ async function fetchStock(tweet, env) {
     return null;
   }
 }
+
+/*//////////////////////////////////////////////////////////////////////*/
 
 export function parseSyndicationProfile(html) {
   const match = html.match(
@@ -348,6 +344,8 @@ function xProfileData(html, username) {
   };
 }
 
+/*//////////////////////////////////////////////////////////////////////*/
+
 function pageMetadataFromHtml(html) {
   const metadata = new Map();
   for (const match of html.matchAll(/<meta\b[^>]*>/gi)) {
@@ -401,6 +399,8 @@ async function fetchPageMetadata(originalUrl) {
   }
   return null;
 }
+
+/*//////////////////////////////////////////////////////////////////////*/
 
 function parseXProfilePage(html, target) {
   const metadata = pageMetadataFromHtml(html);
@@ -573,6 +573,8 @@ async function fetchFxTwitterProfile({ username, userId }) {
   return parseFxTwitterProfile(payload);
 }
 
+/*//////////////////////////////////////////////////////////////////////*/
+
 async function fetchAuthenticatedProfile(target, env, summary = false) {
   const sessions = loadSessions(env);
   if (!sessions.length) return null;
@@ -623,7 +625,6 @@ async function fetchAuthenticatedProfile(target, env, summary = false) {
       const pinned = await fetchAuthenticatedTweet(missingPinned, env);
       if (pinned?.text) tweets.unshift({ ...pinned, pinned: true });
     } catch {
-      // The profile is still useful without the pinned post.
     }
   }
 
@@ -668,6 +669,8 @@ async function fetchProfile(target, env, summary = false) {
   }
 }
 
+/*//////////////////////////////////////////////////////////////////////*/
+
 async function fetchBannerColor(imageUrl) {
   if (typeof imageUrl !== "string") return null;
   let url;
@@ -692,89 +695,6 @@ async function fetchBannerColor(imageUrl) {
     console.warn("Could not read the X profile banner color:", error);
     return null;
   }
-}
-
-function pageHtml({
-  title,
-  description,
-  image,
-  twitterImage,
-  color,
-  currentUrl,
-  originalUrl,
-  componentEmbed,
-  guest = false,
-}) {
-  if (guest) originalUrl = guestLink(originalUrl);
-  const safeTitle = String(title).slice(0, 256);
-  const shortened = description.length > 4000;
-  const safeDescription = shortened ? description.slice(0, 3999).trimEnd() : description;
-  const bodyDescription = escapeHtml(safeDescription).replaceAll("\n", "<br>");
-  const more = shortened
-    ? `… <a href="${escapeHtml(originalUrl)}" rel="noopener noreferrer">Show more</a>`
-    : "";
-  const tags = [
-    ["property", "og:type", "website"],
-    ["property", "og:site_name", "X"],
-    ["property", "og:title", safeTitle],
-    ["property", "og:description", safeDescription],
-    ["property", "og:url", currentUrl],
-    ["name", "description", safeDescription],
-    ["name", "twitter:card", "summary_large_image"],
-    ["name", "twitter:title", safeTitle],
-    ["name", "twitter:description", safeDescription],
-  ];
-
-  if (image) {
-    tags.push(["property", "og:image", image]);
-    tags.push(["name", "twitter:image", twitterImage ?? image]);
-    tags.push(["property", "og:image:alt", safeTitle]);
-  }
-  if (color) tags.push(["name", "theme-color", color]);
-
-  const metadata = tags
-    .map(([attribute, name, content]) => `<meta ${attribute}="${escapeHtml(name)}" content="${escapeHtml(content)}">`)
-    .join("\n    ");
-  const componentScript = componentEmbed
-    ? `<script id="discord:component-embed" type="application/json">${componentEmbed}</script>`
-    : "";
-
-  return `<!doctype html>
-<html lang="en">
-  <head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="robots" content="noindex">
-    ${metadata}
-    ${componentScript}
-    <link rel="canonical" href="${escapeHtml(currentUrl)}">
-    <title>${escapeHtml(safeTitle)}</title>
-  </head>
-  <body>
-    <main>
-      <h1>${escapeHtml(safeTitle)}</h1>
-      <p>${bodyDescription}${more}</p>
-      <p><a href="${escapeHtml(originalUrl)}" rel="noopener noreferrer">Open on X</a></p>
-    </main>
-  </body>
-</html>`;
-}
-
-function isDiscordPreviewRequest(request) {
-  return /discordbot|discord-embed/i.test(request.headers.get("user-agent") ?? "");
-}
-
-function htmlResponse(html, status = 200) {
-  return new Response(html, {
-    status,
-    headers: {
-      "Content-Type": "text/html; charset=utf-8",
-      "Cache-Control": "no-store",
-      "X-Content-Type-Options": "nosniff",
-      "Referrer-Policy": "no-referrer",
-      Vary: "User-Agent",
-    },
-  });
 }
 
 function originalProfileUrl(target, user) {
@@ -815,6 +735,8 @@ async function profilePage(target, currentUrl, env) {
     }),
   );
 }
+
+/*//////////////////////////////////////////////////////////////////////*/
 
 function postOriginalUrl(tweet, id) {
   const username = tweet?.user?.screen_name;
@@ -894,6 +816,8 @@ function unavailablePostResponse(tweet, target, currentUrl) {
   return htmlResponse(pageHtml({title: "Post on X", description, currentUrl, originalUrl, componentEmbed, guest: target.guest}));
 }
 
+/*//////////////////////////////////////////////////////////////////////*/
+
 function previewResponse(preview, currentUrl, originalUrl, guest) {
   const {required, optional, ...metadata} = preview;
   const componentEmbed = createPayload(required, optional, null, originalUrl, guest);
@@ -957,6 +881,8 @@ async function fetchUsernameHistory(username, env) {
   }
 }
 
+/*//////////////////////////////////////////////////////////////////////*/
+
 function intentPage(target, currentUrl) {
   const actionLabels = {
     tweet: "Write a post",
@@ -982,25 +908,7 @@ function intentPage(target, currentUrl) {
   );
 }
 
-function errorResponse(error) {
-  const status =
-    error instanceof UpstreamError && [404, 429, 503].includes(error.status)
-      ? error.status
-      : 502;
-  const message =
-    error instanceof UpstreamError
-      ? error.message
-      : "The X syndication service could not provide this preview.";
-  const headers = {
-    "Content-Type": "text/plain; charset=utf-8",
-    "Cache-Control": "no-store",
-    "X-Content-Type-Options": "nosniff",
-  };
-  if (error instanceof UpstreamError && error.retryAfter) {
-    headers["Retry-After"] = error.retryAfter;
-  }
-  return new Response(message, { status, headers });
-}
+/*//////////////////////////////////////////////////////////////////////*/
 
 export async function handleRequest(request, env = {}) {
   if (request.method !== "GET" && request.method !== "HEAD") {

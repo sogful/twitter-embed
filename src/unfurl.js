@@ -17,6 +17,8 @@ function httpUrl(value) {
   }
 }
 
+/*//////////////////////////////////////////////////////////////////////*/
+
 async function followShortLink(short) {
   const signal = AbortSignal.timeout(1300);
   let url = short;
@@ -40,6 +42,8 @@ async function followShortLink(short) {
   }
   return null;
 }
+
+/*//////////////////////////////////////////////////////////////////////*/
 
 export async function unfurlPreviewLinks(...roots) {
   const known = new Map();

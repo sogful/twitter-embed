@@ -1,0 +1,26 @@
+{
+  "private": {
+    "kind": "private",
+    "text": "You’re unable to view this post because this account owner limits who can view their posts.",
+    "url": "https://help.x.com/rules-and-policies/notices-on-x"
+  },
+  "rules": {
+    "kind": "rules",
+    "text": "This post violated the X Rules.",
+    "url": "https://help.x.com/rules-and-policies/enforcement-options"
+  },
+  "deleted": {
+    "kind": "deleted",
+    "text": "This post was deleted by the post author.",
+    "url": "https://help.x.com/rules-and-policies/notices-on-x"
+  },
+  "public-interest": {
+    "kind": "public-interest",
+    "text": "This Post violated the X Rules. However, X has determined that it may be in the public’s interest for the Post to remain accessible.",
+    "url": "https://help.x.com/rules-and-policies/public-interest"
+  },
+  "unavailable": {
+    "kind": "unavailable",
+    "text": "This post is unavailable."
+  }
+}

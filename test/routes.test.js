@@ -6,10 +6,10 @@ import {
   intentComponentEmbed,
   postComponentEmbed,
   profileComponentEmbed,
-} from "../src/component-embeds.js";
+} from "../src/embeds.js";
 import { handleRequest, parseSyndicationProfile, resolveTarget } from "../src/index.js";
 import { normalizeTweet, normalizeUser } from "../src/normalize.js";
-import { specializedPreview } from "../src/page-previews.js";
+import { specializedPreview } from "../src/pages.js";
 
 function target(value) {
   return resolveTarget(new URL(value));

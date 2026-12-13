@@ -1,54 +1,6 @@
-export const EMOJI = Object.freeze({
-  verified: "<:verified:1486017088244941013>",
-  government: "<:government:1486017090103279857>",
-  business: "<:business:1486017091671949353>",
-  automated: "<:automated:1485998146046656562>",
-  edit: "<:edit:1486017085674098728>",
-  joinDate: "<:joindate:1486106056357843075>",
-  likes: "<:likes:1486030091124342885>",
-  likesColored: "<:likescolored:1486031769353326663>",
-  link: "<:link:1486005652844445746>",
-  location: "<:location:1485997714364825600>",
-  private: "<:privated:1486000566361391305>",
-  professional: "<:professional:1486106054994558976>",
-  replies: "<:replies:1486030087676629003>",
-  repliesColored: "<:repliescolored:1486031772344123403>",
-  retweets: "<:retweets:1486090316619714703>",
-  retweetsColored: "<:retweetscolored:1486031774365651034>",
-  translator: "<:translator:1486005573416648714>",
-  translatorModerator: "<:translatormoderator:1486005574687785150>",
-  viewMore: "<:viewmore:1486115728720400544>",
-  views: "<:views:1486030092802195738>",
-  viewsColored: "<:viewscolored:1486031770435453051>",
-  media: "<:media:1580342505629814865>",
-  pinned: "<:pinned:1580334518039085266>",
-  bookmark: "<:bookmark:1580600648775500017>",
-  share: "<:share:1580600651132567715>",
-  parody: "<:parody:1580615152963944500>",
-  globe: "<:globe:1580631276799656166>",
-  users: "<:users:1580631279899254794>",
-  globe2: "<:globe2:1580694328139841606>",
-  mention: "<:mention:1580694325472268410>",
-  twitter: "<:twitter:1580714581058125865>",
-  rule1: "<:rule1:1580633503010394283>",
-  rule2: "<:rule2:1580633500716114102>",
-  rule3: "<:rule3:1580633498463502379>",
-  admin1: "<:admin1:1580635985069473862>",
-  admin2: "<:admin2:1580635981999243295>",
-  mod1: "<:mod1:1580635978819702784>",
-  mod2: "<:mod2:1580635976982597702>",
-  readers: "<:readers:1580902376699596852>",
-  grok: "<:grok:1580901235995967578>",
-  joinchat: "<:joinchat:1580885898789265418>",
-  user: "<:user:1580898074019233823>",
-  repliesDisabled: "<:replies_dimmed:1581427268062806206>",
-  retweetsDisabled: "<:retweets_dimmed:1581427281866399804>",
-  likesDisabled: "<:likes_dimmed:1581427291278286900>",
-  bookmarkDisabled: "<:bookmark_disabled:1581424841108619344>",
-  info: "<:info:1581429708971835403>",
-  history: "<:history:1581441698628763658>",
-  email: "<:email:1581441695940219011>",
-});
+import emotes from "../assets/emotes.json" with {type: "json"};
+
+export const EMOJI = Object.freeze(emotes);
 
 const hasValue = (value) => value !== undefined && value !== null && value !== "";
 
@@ -88,6 +40,8 @@ export function linkedText(text, url) {
 export function limitNewlines(value) {
   return String(value ?? "").replace(/\r\n?/g, "\n").replace(/\n(?:[^\S\n]*\n){2,}/g, "\n\n");
 }
+
+/*//////////////////////////////////////////////////////////////////////*/
 
 function safeEntityUrl(value) {
   if (typeof value !== "string") return null;
@@ -209,6 +163,8 @@ export function formatPostText(tweet) {
   );
 }
 
+/*//////////////////////////////////////////////////////////////////////*/
+
 function singleLine(value) {
   return String(value ?? "").replace(/\s+/g, " ").trim();
 }
@@ -252,6 +208,8 @@ function noteLine(note) {
   return url ? `Community note: ${linkedText(text, url)}` : `Community note: ${text}`;
 }
 
+/*//////////////////////////////////////////////////////////////////////*/
+
 export function userBadges(user) {
   const badges = [];
   const label = user?.highlighted_label ?? user?.highlightedLabel ?? {};
@@ -281,6 +239,8 @@ export function userBadges(user) {
 
   return [...new Set(badges)];
 }
+
+/*//////////////////////////////////////////////////////////////////////*/
 
 function postMetric(value, emoji, url) {
   if (!hasValue(value)) return null;
@@ -344,6 +304,8 @@ export function postImage(tweet, allowSensitive = false) {
   }
   return dmcaPlaceholder(removed[0]);
 }
+
+/*//////////////////////////////////////////////////////////////////////*/
 
 export function postDescription(tweet) {
   const user = tweet?.user;
@@ -425,6 +387,8 @@ export function postDescription(tweet) {
 
   return lines.join("\n");
 }
+
+/*//////////////////////////////////////////////////////////////////////*/
 
 export function escapeHtml(value) {
   return String(value ?? "")

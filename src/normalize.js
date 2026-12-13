@@ -1,3 +1,5 @@
+import notices from "../assets/notices.json" with {type: "json"};
+
 function get(object, path) {
   return path.split(".").reduce((value, key) => value?.[key], object);
 }
@@ -5,6 +7,8 @@ function get(object, path) {
 function textValue(value) {
   return typeof value === "string" && value.trim() ? value.trim() : "";
 }
+
+/*//////////////////////////////////////////////////////////////////////*/
 
 function bindingValues(card) {
   const values = {};
@@ -61,6 +65,8 @@ function parseCard(card) {
     destination,
   };
 }
+
+/*//////////////////////////////////////////////////////////////////////*/
 
 function labelFromVerification(user) {
   const reason = textValue(
@@ -145,6 +151,8 @@ export function normalizeUser(user) {
   };
 }
 
+/*//////////////////////////////////////////////////////////////////////*/
+
 function mediaFromLegacy(legacy) {
   return legacy?.extended_entities?.media ?? legacy?.entities?.media ?? [];
 }
@@ -178,30 +186,6 @@ function translated(data) {
 }
 
 /*//////////////////////////////////////////////////////////////////////*/
-
-const notices = {
-  private: {
-    kind: "private",
-    text: "You’re unable to view this post because this account owner limits who can view their posts.",
-    url: "https://help.x.com/rules-and-policies/notices-on-x",
-  },
-  rules: {
-    kind: "rules",
-    text: "This post violated the X Rules.",
-    url: "https://help.x.com/rules-and-policies/enforcement-options",
-  },
-  deleted: {
-    kind: "deleted",
-    text: "This post was deleted by the post author.",
-    url: "https://help.x.com/rules-and-policies/notices-on-x",
-  },
-  "public-interest": {
-    kind: "public-interest",
-    text: "This Post violated the X Rules. However, X has determined that it may be in the public’s interest for the Post to remain accessible.",
-    url: "https://help.x.com/rules-and-policies/public-interest",
-  },
-  unavailable: {kind: "unavailable", text: "This post is unavailable."},
-};
 
 function unavailableTweet(id, notice) {
   return {__typename: "TweetTombstone", id_str: id, id, notice, tombstone: {text: {text: notice.text}}};
@@ -393,6 +377,8 @@ export function normalizeTweet(tweet, fallbackId) {
   };
 }
 
+/*//////////////////////////////////////////////////////////////////////*/
+
 function timelineItems(data) {
   const items = [];
   const visit = (node) => {
@@ -456,6 +442,8 @@ export function tweetConversation(data, id, showReplies) {
     : [];
   return {focal, ancestors, replies};
 }
+
+/*//////////////////////////////////////////////////////////////////////*/
 
 export function normalizeStock(data) {
   const asset = data?.finance_asset_data?.asset;

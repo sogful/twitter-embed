@@ -1,37 +1,15 @@
-const X_HOSTS = new Set([
-  "x.com",
-  "www.x.com",
-  "mobile.x.com",
-  "twitter.com",
-  "www.twitter.com",
-  "mobile.twitter.com",
-  "x.com.coolsite.cv",
-]);
-const RESERVED_PROFILE_PATHS = new Set([
-  "about",
-  "account",
-  "compose",
-  "explore",
-  "home",
-  "i",
-  "intent",
-  "login",
-  "logout",
-  "messages",
-  "notifications",
-  "search",
-  "settings",
-  "share",
-  "tos",
-  "privacy",
-  "download",
-]);
+import routes from "../assets/routes.json" with {type: "json"};
+
+const X_HOSTS = new Set(routes.xhosts);
+const RESERVED_PROFILE_PATHS = new Set(routes.reserved);
 
 export function normalizedUsername(value) {
   if (typeof value !== "string") return null;
   const username = value.replace(/^@/, "");
   return /^[A-Za-z0-9_]{1,15}$/.test(username) ? username : null;
 }
+
+/*//////////////////////////////////////////////////////////////////////*/
 
 function parseBasicXUrl(url) {
   if (!X_HOSTS.has(url.hostname.toLowerCase())) return null;
@@ -82,6 +60,8 @@ function parseBasicXUrl(url) {
   }
   return null;
 }
+
+/*//////////////////////////////////////////////////////////////////////*/
 
 function replySort(url, tab) {
   const sort = url.searchParams.get("sort_replies")?.toLowerCase();
@@ -149,6 +129,8 @@ function parseXUrl(url) {
   if (first?.toLowerCase() === "home" && url.searchParams.has("post_id")) return null;
   return basic ?? {type: "page"};
 }
+
+/*//////////////////////////////////////////////////////////////////////*/
 
 function requestDestination(url) {
   const source = url.pathname === "/" && url.searchParams.get("url");
