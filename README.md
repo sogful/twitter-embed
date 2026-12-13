@@ -1,9 +1,9 @@
 <p align="center">
-<img src=".github/logo.svg" width="200">
+<img src="logo.svg" width="200">
 <h1 align="center">twitter embeds enhanced</h1>
 </p>
 
-a cloudflare worker that provides overly formatted (component v2) embeds for discord. MAYBE it's a bit too too overboard, but i personally like it <img src=".github/lol.webp" width="18" align="center">
+a cloudflare worker that provides overly formatted (component v2) embeds for discord. MAYBE it's a bit too too overboard, but i personally like it <img src="lol.webp" width="18" align="center">
 
 ## supported
 - tweets<br>
