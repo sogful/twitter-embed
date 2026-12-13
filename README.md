@@ -15,7 +15,8 @@ a cloudflare worker that provides overly formatted (component v2) twitter embeds
   <sup>
   /``user``/status/``id``, /``user``/statuses/``id``, /i/status/``id``, /i/web/status/``id``, /home?post_id=``id`` <br>
   \+ /photo/``num``, /video/``num`` on a status <br>
-  for replies: /replies, ?sort_replies=recency, likes, relevancy <br>
+  for up to five replies: /replies, /comments, ?replies, ?comments, or ?sort_replies=recency, likes, relevant or relevancy <br>
+  for translations: append language code or name like /en, ?en, /spanish or ?spanish <br>
   for other lists: /retweets, /reposts, /likes
   </sup>
 - articles<br>
@@ -23,21 +24,24 @@ a cloudflare worker that provides overly formatted (component v2) twitter embeds
 - accounts<br>
   <sup>
   /``user``, /@``user``, /i/user/``id`` <br>
-  \+ /about, /bio, /following, /followers, /verified_followers
+  \+ /about, /bio, /following, /followers, /verified_followers <br>
+  \+ /tweets, /posts, ?tweets, ?posts for recent tweets, /with_replies or /replies for replies, /media for media tweets
   </sup>
 - lists<br>
   <sup>/i/lists/``id``, /``user``/lists/``slug`` <br>
-  \+ /members, /subscribers, /followers</sup>
+  \+ /members, /subscribers, /followers <br>
+  \+ /tweets, /posts, ?tweets, ?posts for recent tweets</sup>
 - communities<br>
   <sup>/i/communities/``id`` <br>
-  \+ /about, /members, /moderators, /join</sup>
+  \+ /about, /members, /moderators, /join <br>
+  \+ /tweets, /posts, ?tweets, ?posts for recent tweets</sup>
 - gc invites<br>
   <sup>/i/chat/group_join/g``id``/``token``, /i/xchat_group_join/g``id``/``token``</sup>
 - other web intents<br>
   <sup>/intent/tweet *or* /share, /intent/tweet?in_reply_to=``id``, /intent/retweet?tweet_id=``id``, /intent/like?tweet_id=``id``, /intent/user *or* /intent/follow (screen_name/user_id)</sup>
 
-1-5 tweet previews will appear for profiles, lists, communities etc, depending on what the character limit allows! <br>
-appending /nitter, ?nitter will change the redirect and all linked text to use nitter.
+profile, list and community links show details by default. use a tweet tab to include up to five previews, depending on the Discord embed limit. translations depend on twitter availability. <br>
+append /nitter, ?nitter, /guest, /anon or /anonymous to use nitter for the redirect and twitter links.
 
 ### setting up scraping
 
