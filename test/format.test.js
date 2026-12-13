@@ -25,18 +25,18 @@ test("post descriptions format available stats and skip missing fields", () => {
     /\[Jul 25, 2026[^\]]+\]\(https:\/\/x\.com\/i\/status\/123\)/,
   );
   assert.match(description, /1\.5K/);
-  assert.match(description, /<:replies:/);
+  assert.match(description, /<:rp:/);
   assert.match(
     description,
-    /<:likescolored:1486031769353326663> \[1\.5K\]\(https:\/\/x\.com\/intent\/like\?tweet_id=123\)/,
+    /<:lk:1486030091124342885> \[1\.5K\]\(https:\/\/x\.com\/intent\/like\?tweet_id=123\)/,
   );
   assert.match(
     description,
-    /<:viewmore:1486115728720400544> \[View tweet\]\(https:\/\/x\.com\/i\/status\/123\)/,
+    /<:vm:1486115728720400544> \[View tweet\]\(https:\/\/x\.com\/i\/status\/123\)/,
   );
   assert.doesNotMatch(description, /\[<:[^>]+>/);
   assert.doesNotMatch(description, /undefined|null/);
-  assert.doesNotMatch(description, /<:views:/);
+  assert.doesNotMatch(description, /<:vw:/);
 });
 
 test("post text uses link entities when extended entities only contain media", () => {
@@ -101,7 +101,7 @@ test("profile descriptions omit absent details and keep available profile data",
     [],
   );
 
-  assert.match(description, /<:verified:/);
+  assert.match(description, /<:vr:/);
   assert.match(description, /A public profile/);
   assert.match(description, /\*\*1,200\*\* Followers/);
   assert.match(description, /\[Joined September 2022\]\(https:\/\/x\.com\/example\/about\)/);

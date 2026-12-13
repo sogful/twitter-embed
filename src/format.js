@@ -400,25 +400,25 @@ export function postDescription(tweet) {
   const metrics = [
     postMetric(
       replies,
-      Number(replies) > 0 ? EMOJI.repliesColored : EMOJI.replies,
+      EMOJI.replies,
       postId ? `https://x.com/intent/tweet?in_reply_to=${postId}` : null,
       "Reply",
     ),
     postMetric(
       retweets,
-      Number(retweets) > 0 ? EMOJI.retweetsColored : EMOJI.retweets,
+      EMOJI.retweets,
       postId ? `https://x.com/intent/retweet?tweet_id=${postId}` : null,
       "Retweet",
     ),
     postMetric(
       likes,
-      Number(likes) > 0 ? EMOJI.likesColored : EMOJI.likes,
+      EMOJI.likes,
       postId ? `https://x.com/intent/like?tweet_id=${postId}` : null,
       "Like",
     ),
     postMetric(
       views,
-      Number(views) > 0 ? EMOJI.viewsColored : EMOJI.views,
+      EMOJI.views,
     ),
     quotes != null ? `Quotes ${formatCount(quotes)}` : null,
     bookmarks != null ? `Bookmarks ${formatCount(bookmarks)}` : null,

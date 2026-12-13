@@ -81,7 +81,7 @@ test("normalized tweets keep note text, views, quotes, and cards", () => {
   assert.match(description, /example\.com/);
   assert.match(description, /Quotes 4/);
   assert.match(description, /Bookmarks 5/);
-  assert.match(description, /<:viewscolored:/);
+  assert.match(description, /<:vw:1486030092802195738>/);
 });
 
 test("moderation notices preserve denied ancestors and keep protected content out", () => {

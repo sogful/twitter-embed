@@ -299,7 +299,7 @@ test("relay timeline posts keep their body, precise date, counts, and photo", ()
   const card = compactPost(tweet);
   assert.equal(card.accessory.media.url, "https://pbs.twimg.com/media/example.jpg");
   assert.match(card.components[0].content, /community post/);
-  assert.match(card.components[0].content, /<:bookmark:[\d]+> 2/);
+  assert.match(card.components[0].content, /<:bk:[\d]+> 2/);
   assert.doesNotMatch(card.components[0].content, /t\.co/);
 });
 
@@ -411,7 +411,7 @@ test("visibility limitation and author deletion render distinct bracketed notice
   });
   const url = "https://x.com/i/web/status/123";
   const {component} = JSON.parse(postComponentEmbed(tweet, "123", url));
-  assert.match(component.components[0].content, /\*\*<:info:1581429708971835403> Visibility Limited\*\*/);
+  assert.match(component.components[0].content, /\*\*<:in:1581429708971835403> Visibility Limited\*\*/);
   assert.ok(component.components[0].content.includes(
     "-# \\[This Post may violate X’s rules against Abuse. [Learn more](https://help.x.com/rules-and-policies/enforcement-options)\\]",
   ));
@@ -465,9 +465,9 @@ test("a community id resolves to a label above the author in full and compact tw
     return {community_results_by_rest_id: {result: {name: "Geometry Dash"}}};
   });
   assert.equal(calls, 1);
-  assert.match(compactPost(tweet).content, /-# <:users:\d+> Geometry Dash\n-# \*\*Alice\*\*/);
+  assert.match(compactPost(tweet).content, /-# <:us:\d+> Geometry Dash\n-# \*\*Alice\*\*/);
   const {component} = JSON.parse(postComponentEmbed(tweet, "123", "https://x.com/alice/status/123"));
-  assert.match(component.components[0].content, /^-# <:users:\d+> Geometry Dash\n\*\*Alice\*\*/);
+  assert.match(component.components[0].content, /^-# <:us:\d+> Geometry Dash\n\*\*Alice\*\*/);
 });
 
 test("profile text and spotlight addresses preserve at most two line breaks", () => {
@@ -589,9 +589,9 @@ test("long post text preserves blank lines and restricted metrics use dimmed ico
   const {component} = JSON.parse(postComponentEmbed(tweet, "123", "https://x.com/alice/status/123"));
   const text = component.components.map(({content}) => content).filter(Boolean).join("\n");
   assert.match(text, /-# A{281}\n\n-# Second paragraph/);
-  assert.match(text, /<:replies_dimmed:\d+> 5/);
-  assert.match(text, /<:likes_dimmed:\d+> 3/);
-  assert.match(text, /<:bookmark_disabled:\d+> 2/);
+  assert.match(text, /<:rd:\d+> 5/);
+  assert.match(text, /<:ld:\d+> 3/);
+  assert.match(text, /<:bd:\d+> 2/);
   assert.doesNotMatch(text, /in_reply_to=|intent\/like/);
   assert.match(text, /\[4\]\(https:\/\/x\.com\/intent\/retweet\?tweet_id=123\)/);
 });
@@ -657,14 +657,14 @@ test("profile embeds group badges, automation, and available spotlight sections"
     .map((child) => child.content)
     .join("\n");
 
-  assert.match(header, /^### Alice <:verified:/);
+  assert.match(header, /^### Alice <:vr:/);
   assert.match(header, /Affiliated with \[@PlaceholderC\]/);
-  assert.match(header, /<:automated:1485998146046656562> Automated by \[@ssoggycat\]/);
-  assert.doesNotMatch(header.split("\n")[0], /<:professional:/);
+  assert.match(header, /<:am:1485998146046656562> Automated by \[@ssoggycat\]/);
+  assert.doesNotMatch(header.split("\n")[0], /<:pf:/);
   assert.match(text, /A profile with https:\/\/example\.com\//);
-  assert.match(text, /<:professional:1486106054994558976> Maid & Butler Service/);
+  assert.match(text, /<:pf:1486106054994558976> Maid & Butler Service/);
   assert.match(text, /\[Joined September 2022\]\(https:\/\/x\.com\/alice\/about\)/);
-  assert.doesNotMatch(text, /<:viewmore:|\[About\]/);
+  assert.doesNotMatch(text, /<:vm:|\[About\]/);
   assert.match(text, /\[\*\*4,856\*\* Following\]\(https:\/\/x\.com\/alice\/following\)/);
   assert.match(text, /\[\*\*2,658\*\* Followers\]\(https:\/\/x\.com\/alice\/followers\)/);
   assert.match(text, /\*\*Location\*\*/);
@@ -858,7 +858,7 @@ test("profile requests fall back to FxTwitter when timeline syndication is rate-
       .map((child) => child.content)
       .join("\n");
     assert.match(text, /NASA/);
-    assert.match(text, /<:government:/);
+    assert.match(text, /<:gv:/);
     assert.match(text, /Pale Blue Dot/);
     assert.match(text, /\[\*\*92,000,000\*\* Followers\]\(https:\/\/x\.com\/NASA\/followers\)/);
     assert.match(body, /nasa\.gov/);
@@ -905,7 +905,7 @@ test("profile requests use X page metadata when timeline syndication is rate-lim
       .filter((child) => child.type === 10)
       .map((child) => child.content)
       .join("\n");
-    assert.match(text, /<:automated:1485998146046656562>/);
+    assert.match(text, /<:am:1485998146046656562>/);
     assert.match(text, /Automated by \[@ssoggycat\]/);
     assert.match(text, /Science & discovery/);
     assert.match(text, /Location & spotlight/);
@@ -969,8 +969,8 @@ test("post requests supplement missing syndication counts without replacing valu
     const body = await response.text();
     assert.equal(response.status, 200);
     assert.match(body, /A public post/);
-    assert.match(body, /likescolored:1486031769353326663&gt; \[5\]/);
-    assert.match(body, /viewmore:1486115728720400544&gt; \[View tweet\]/);
+    assert.match(body, /lk:1486030091124342885&gt; \[5\]/);
+    assert.match(body, /vm:1486115728720400544&gt; \[View tweet\]/);
     assert.match(body, /View tweet/);
 
     const component = getComponentEmbed(body);
@@ -981,10 +981,10 @@ test("post requests supplement missing syndication counts without replacing valu
     assert.match(text, /\[[^\]]*Dec 10, 2026\]\(https:\/\/x\.com\/i\/status\/123\)/);
     assert.match(text, / · 80 Views/);
     assert.doesNotMatch(body, /\/analytics/);
-    assert.match(text, /<:bookmark:1580600648775500017> 2/);
+    assert.match(text, /<:bk:1580600648775500017> 2/);
     assert.match(text, /\[0\]\(https:\/\/x\.com\/intent\/tweet\?in_reply_to=123\)/);
     assert.match(text, /\[13\]\(https:\/\/x\.com\/intent\/retweet\?tweet_id=123\)/);
-    assert.match(text, /\[1 Quote Tweet\]\(https:\/\/x\.com\/i\/status\/123\/quotes\)/);
+    assert.match(text, /\[1 Quote Tweet\]\(https:\/\/x\.com\/i\/status\/123\/quotes\)\u2003\[13 Retweets\]/);
   } finally {
     globalThis.fetch = originalFetch;
   }
@@ -1034,7 +1034,7 @@ test("commentary and fan account labels stay distinct in post previews", () => {
     assert.equal(user.parody, label === "Parody");
     const post = compactPost({id_str: "123", text: "Post", user}, {thumbnail: false});
     assert.ok(post.content.includes(label + " account"));
-    assert.equal(post.content.includes("<:parody:"), label === "Parody");
+    assert.equal(post.content.includes("<:pr:"), label === "Parody");
   }
 });
 
@@ -1156,7 +1156,7 @@ test("about requests can use public profile details when the about query is unav
   });
   const response = await handleRequest(discordRequest("https://x.com.coolsite.cv/froh/about"));
   const component = getComponentEmbed(await response.text());
-  assert.match(component.components[0].content, /About @Froh\n<:joindate:\d+> Date joined\n-# April 2009$/);
+  assert.match(component.components[0].content, /About @Froh\n<:jd:\d+> Date joined\n-# April 2009$/);
 });
 
 test("unavailable resources get archive links and unknown missing pages get search", async (context) => {
@@ -1246,9 +1246,9 @@ test("language selectors reuse matching Grok text, fetch another language, and s
     const response = await handleRequest(discordRequest(base + suffix), env);
     return getComponentEmbed(await response.text()).components.map(({content}) => content ?? "").join("\n");
   };
-  assert.match(await read("/Spanish"), /<:grok:\d+> Translated to Spanish\n-# Buenos días/);
+  assert.match(await read("/Spanish"), /<:gr:\d+> Translated to Spanish\n-# Buenos días/);
   const english = await read("?en");
-  assert.match(english, /<:globe:\d+> Translated to English\n-# Good morning/);
+  assert.match(english, /<:g1:\d+> Translated to English\n-# Good morning/);
   assert.doesNotMatch(english, /Buenos días|おはよう/);
   const plain = await read("");
   assert.match(plain, /おはよう/);
