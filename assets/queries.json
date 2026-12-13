@@ -64,6 +64,18 @@
       "responsive_web_enhance_cards_enabled": true
     }
   },
+  "UserRepliesTimeline": {
+    "id": "iu1q45MgcGAXoi9r9jYvTg",
+    "featuresFrom": "UserTweets"
+  },
+  "UserPhotoTimeline": {
+    "id": "K2O9SgyLZ4M_kBLwWb2cUA",
+    "featuresFrom": "UserTweets"
+  },
+  "UserVideoTimeline": {
+    "id": "tvrD4GYDO-OsZm_esYfYHg",
+    "featuresFrom": "UserTweets"
+  },
   "TweetResultByRestId": {
     "id": "CxpIrb-Lt2oBpojNjvDatg",
     "features": {

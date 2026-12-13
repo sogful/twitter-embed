@@ -64,6 +64,35 @@ test("documented post web intents resolve to their source post", () => {
   assert.equal(share.text, "hello\nhttps://example.com");
 });
 
+test("tweet timeline tabs and languages resolve without changing the original URL", async () => {
+  for (const [path, type] of [
+    ["/alice", "profile"], ["/i/user/123", "profile"],
+    ["/alice/lists/my-list", "list"], ["/i/lists/123", "list"], ["/i/communities/123", "community"],
+  ]) {
+    const base = "https://pawx.eu.cc" + path;
+    assert.equal(target(base).tab, undefined);
+    for (const suffix of ["/tweets", "/posts", "?tweets", "?posts"]) {
+      const request = new Request(base + suffix);
+      assert.equal(target(request.url).type, type);
+      assert.equal(target(request.url).tab, "tweets");
+      assert.equal((await handleRequest(request)).headers.get("location"), "https://x.com" + path);
+    }
+  }
+  for (const suffix of ["/with_replies", "/replies", "/media"]) {
+    assert.equal(target("https://x.com/alice" + suffix).tab, suffix === "/with_replies" ? "replies" : suffix.slice(1));
+    assert.equal(target("https://x.com/i/user/123" + suffix).type, "profile");
+  }
+  const base = "https://x.com/alice/status/123";
+  for (const suffix of ["/en", "?en", "/English", "?English", "/photo/1/en"]) {
+    assert.equal(target(base + suffix).language, "en");
+    const redirect = await handleRequest(new Request(base + suffix));
+    assert.equal(redirect.headers.get("location"), suffix.includes("photo") ? base + "/photo/1" : base);
+  }
+  assert.equal(target(base + "?Spanish").language, "es");
+  assert.equal(target(base + "/replies/en").replies, "relevance");
+  assert.equal(target(base + "?en=tracking").language, undefined);
+});
+
 test("reply aliases select the X ranking mode and leave plain posts unchanged", () => {
   const base = "https://x.com/alice/status/123";
   const modes = {
@@ -97,7 +126,7 @@ test("specialized paths reach their own preview and other subpages use upstream 
     "/alice/about": "about-user",
     "/alice/followers": "user-list",
     "/alice/status/123/reposts": "user-list",
-    "/alice/media": "page",
+    "/alice/media": "profile",
     "/tos": "page",
   };
   for (const [path, type] of Object.entries(types)) assert.equal(target(site + path).type, type);
@@ -690,7 +719,7 @@ test("profile requests render Discord metadata with a color sampled from the ban
   };
 
   try {
-    const response = await handleRequest(discordRequest("https://x.com.coolsite.cv/alice"));
+    const response = await handleRequest(discordRequest("https://x.com.coolsite.cv/alice?tweets"));
     const body = await response.text();
     assert.equal(response.status, 200);
     assert.match(body, /property="og:title" content="Alice \(@alice\)"/);
@@ -1001,6 +1030,66 @@ test("removed bio routes get a local notice", async () => {
   }
 });
 
+test("profile timeline tabs request only the selected feed and omit parent tweets from replies", async (context) => {
+  const user = {rest_id: "123", core: {name: "Alice", screen_name: "alice"}};
+  const item = (id, body, account = user, parent = undefined) => ({
+    rest_id: id,
+    core: {user_results: {result: account}},
+    legacy: {full_text: body, in_reply_to_status_id_str: parent},
+  });
+  const calls = [];
+  const timelines = {
+    UserTweets: [item("222", "profile timeline tweet")],
+    UserRepliesTimeline: [item("111", "other user parent", {core: {screen_name: "bob"}}),
+      item("223", "profile timeline reply", user, "111")],
+    UserPhotoTimeline: [item("224", "profile photo tweet")],
+    UserVideoTimeline: [item("225", "profile video tweet")],
+  };
+  context.mock.method(globalThis, "fetch", async (input) => {
+    const operation = new URL(input).pathname.split("/").at(-1);
+    if (operation === "UserByScreenName") return Response.json({data: {user: {result: user}}});
+    if (!timelines[operation]) return Response.json({data: {}});
+    calls.push(operation);
+    const entries = timelines[operation].map((result) => ({content: {itemContent: {tweet_results: {result}}}}));
+    return Response.json({data: {timeline: {instructions: [{entries}]}}});
+  });
+  const env = {X_AUTH_4: "tabs-test", X_CT0_4: "tabs-test"};
+  const base = "https://x.com.coolsite.cv/alice";
+  const read = async (suffix) => JSON.stringify(getComponentEmbed(await (await handleRequest(discordRequest(base + suffix), env)).text()));
+  assert.doesNotMatch(await read(""), /profile timeline tweet/);
+  assert.deepEqual(calls, []);
+  assert.match(await read("/tweets"), /profile timeline tweet/);
+  const replies = await read("/with_replies");
+  assert.match(replies, /profile timeline reply/);
+  assert.doesNotMatch(replies, /other user parent|profile timeline tweet/);
+  const media = await read("/media");
+  assert.match(media, /profile video tweet.*profile photo tweet/);
+  assert.deepEqual(calls, ["UserTweets", "UserRepliesTimeline", "UserPhotoTimeline", "UserVideoTimeline"]);
+});
+
+test("lists and communities fetch tweets only for the requested feed tab", async () => {
+  const item = {rest_id: "123", legacy: {full_text: "Timeline example"}};
+  const timeline = {instructions: [{entries: [{content: {itemContent: {tweet_results: {result: item}}}}]}]};
+  for (const [type, operation, data, feed] of [
+    ["list", "ListByIdQuery", {list_by_rest_id_v2: {name: "Example list"}}, "ListTimeline"],
+    ["community", "CommunityByRestId", {community_results_by_rest_id: {result: {name: "Example community"}}}, "communityTimelineQuery"],
+  ]) {
+    const calls = [];
+    const readQuery = (name) => {
+      calls.push(name);
+      return name === operation ? data : timeline;
+    };
+    const request = {type, id: "789"};
+    const summary = await specializedPreview(request, {readQuery});
+    assert.deepEqual(calls, [operation]);
+    assert.equal(summary.optional.length, 0);
+    calls.length = 0;
+    const tweets = await specializedPreview({...request, tab: "tweets"}, {readQuery});
+    assert.deepEqual(calls, [operation, feed]);
+    assert.match(JSON.stringify(tweets.optional), /Timeline example/);
+  }
+});
+
 test("about previews show matching username history and self-published contact details", async () => {
   const target = {type: "about-user", username: "alice", originalUrl: "https://x.com/alice/about"};
   const user = {
@@ -1088,6 +1177,47 @@ test("generic X metadata gets the temporary failure preview", async (context) =>
     type: 10,
     content: "**Oops!**\n-# Couldn't load this embed. This might be a temporary issue so try appending a url parameter like ``?test`` to refresh it.",
   }]);
+});
+
+test("language selectors reuse matching Grok text, fetch another language, and skip the source language", async (context) => {
+  const user = {rest_id: "3", core: {screen_name: "alice", name: "Alice"}};
+  const focal = {
+    rest_id: "123",
+    core: {user_results: {result: user}},
+    legacy: {
+      full_text: "おはよう", lang: "ja", reply_count: 2, retweet_count: 3,
+      favorite_count: 4, bookmark_count: 5, quote_count: 0,
+    },
+    views: {count: "20"},
+    grok_translated_post_with_availability: {data: {text: "Buenos días", destination_language: "es"}},
+  };
+  const calls = [];
+  context.mock.method(globalThis, "fetch", async (input) => {
+    const url = new URL(input);
+    const operation = url.pathname.split("/").at(-1);
+    if (operation === "TweetResultByRestId") return Response.json({data: {tweetResult: {result: focal}}});
+    if (operation === "UserByScreenName") return Response.json({data: {user: {result: user}}});
+    if (operation === "translateTweet") {
+      calls.push(url.pathname.match(/destinationLanguage=Some\(([^)]+)\)/)?.[1]);
+      return Response.json({
+        translationState: "Success", translation: "Good morning",
+        destinationLanguage: "en", translationSource: "Google",
+      });
+    }
+    throw new Error("unexpected upstream query " + operation);
+  });
+  const env = {X_AUTH_4: "translation-test", X_CT0_4: "translation-test"};
+  const base = "https://pawx.eu.cc/alice/status/123";
+  const read = async (suffix) => {
+    const response = await handleRequest(discordRequest(base + suffix), env);
+    return getComponentEmbed(await response.text()).components.map(({content}) => content ?? "").join("\n");
+  };
+  assert.match(await read("/Spanish"), /<:grok:\d+> Translated to Spanish\n-# Buenos días/);
+  const english = await read("?en");
+  assert.match(english, /<:globe:\d+> Translated to English\n-# Good morning/);
+  assert.doesNotMatch(english, /Buenos días/);
+  assert.doesNotMatch(await read("/ja"), /Translated|Good morning|Buenos días/);
+  assert.deepEqual(calls, ["en"]);
 });
 
 test("tweet detail keeps the ancestor chain and displays five direct replies only by request", async (context) => {

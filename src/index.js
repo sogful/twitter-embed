@@ -14,11 +14,12 @@ import {
   normalizeTweet,
   normalizeUser,
   profilePageIdentity,
-  timelineTweets,
   tweetConversation,
 } from "./normalize.js";
 import { loadSessions } from "./sessions.js";
 import { graphql } from "./graphql.js";
+import {profileTimeline} from "./timelines.js";
+import {fetchTranslation, translationLanguage, translationName} from "./translations.js";
 import { unfurlPreviewLinks } from "./unfurl.js";
 import { metadataPreview, missingPreview, specializedPreview, unavailablePreview } from "./pages.js";
 import {
@@ -498,7 +499,7 @@ function parseXProfilePage(html, target) {
   };
 }
 
-async function fetchSyndicationProfile({ username, userId }) {
+async function fetchSyndicationProfile({ username, userId, tab }) {
   const profilePath = username
     ? `screen-name/${encodeURIComponent(username)}`
     : `user-id/${encodeURIComponent(userId)}`;
@@ -509,7 +510,9 @@ async function fetchSyndicationProfile({ username, userId }) {
     cacheTtl: 1800,
     timeoutMs: 3_500,
   });
-  return parseSyndicationProfile(new TextDecoder().decode(bytes));
+  const profile = parseSyndicationProfile(new TextDecoder().decode(bytes));
+  if (tab !== "tweets") profile.tweets = [];
+  return profile;
 }
 
 async function fetchXProfilePage(target) {
@@ -607,14 +610,8 @@ async function fetchAuthenticatedProfile(target, env, summary = false) {
   if (!user?.screen_name || !user.id_str) return null;
   if (summary) return {user, tweets: []};
 
-  const [tweetsData, aboutData, spotlightData] = await Promise.all([
-    user.protected ? null : graphql(sessions, "UserTweets", {
-      userId: user.id_str,
-      count: 5,
-      includePromotedContent: false,
-      withVoice: true,
-      withV2Timeline: true,
-    }).catch(() => null),
+  const [tweets, aboutData, spotlightData] = await Promise.all([
+    profileTimeline(user, target.tab, sessions, (id) => fetchAuthenticatedTweet(id, env)),
     graphql(sessions, "AboutAccountQuery", { screenName: user.screen_name }).catch(() => null),
     graphql(sessions, "ProfileSpotlightsQuery", { screen_name: user.screen_name }).catch(() => null),
   ]);
@@ -623,20 +620,6 @@ async function fetchAuthenticatedProfile(target, env, summary = false) {
   if (about) user.about = about;
   if (about?.affiliations.length) {
     user.affiliations = affiliationHandles(user.affiliations, about.affiliations);
-  }
-
-  const tweets = tweetsData ? timelineTweets(tweetsData) : [];
-  const pinnedIds = new Set(user.pinned_tweet_ids ?? []);
-  for (const tweet of tweets) {
-    if (pinnedIds.has(tweet.id_str)) tweet.pinned = true;
-  }
-  const missingPinned = [...pinnedIds].find((id) => !tweets.some((tweet) => tweet.id_str === id));
-  if (missingPinned && !user.protected) {
-    try {
-      const pinned = await fetchAuthenticatedTweet(missingPinned, env);
-      if (pinned?.text) tweets.unshift({ ...pinned, pinned: true });
-    } catch {
-    }
   }
 
   const spotlights = spotlightData ? normalizeSpotlights(spotlightData) : {};
@@ -736,7 +719,8 @@ async function profilePage(target, currentUrl, env) {
   const banner = profileBanner(user);
   const avatar = profileImage(user);
   const color = await fetchBannerColor(banner);
-  const originalUrl = originalProfileUrl(target, user);
+  const base = originalProfileUrl(target, user);
+  const originalUrl = target.tab === "replies" || target.tab === "media" ? base + "/" + target.tab : base;
   const componentEmbed = profileComponentEmbed(profile, target, color);
 
   return htmlResponse(
@@ -801,13 +785,21 @@ async function postPage(target, currentUrl, env) {
     user,
   };
   const shown = enrichedTweet.retweeting ?? enrichedTweet;
-  const [stock, counts] = await Promise.all([
+  const language = target.language;
+  const requested = language && language !== translationLanguage(shown.lang);
+  const embedded = translationLanguage(shown.translation?.code ?? shown.translation?.language);
+  const [stock, counts, translation] = await Promise.all([
     fetchStock(enrichedTweet, env),
     fetchMissingPostCounts(shown),
+    requested && embedded !== language ? fetchTranslation(loadSessions(env), shown.id_str ?? id, language) : shown.translation,
     unfurlPreviewLinks(enrichedTweet, conversation.ancestors, conversation.replies),
     fillCommunityNames([enrichedTweet, ...(conversation.ancestors ?? []), ...(conversation.replies ?? [])], communityQuery(env)),
   ]);
   Object.assign(shown, counts);
+  if (language) {
+    shown.translation = requested ? translation : null;
+    if (requested && !translation) shown.translation_unavailable = translationName(language);
+  }
   if (stock) enrichedTweet.stock = stock;
   const displayName = user?.name ?? (username ? `@${username}` : "twitter tweet");
   const title = `${displayName} on twitter`;

@@ -575,9 +575,17 @@ export function compactPost(tweet, {
 function translationText(translation, resolved, originalUrl) {
   if (!translation?.text) return "";
   const language = translation.language ? ` to ${markdownLabel(translation.language)}` : "";
+  const emoji = !translation.provider || /^grok$/i.test(translation.provider) ? EMOJI.grok : EMOJI.globe;
   return smallText(
-    `${EMOJI.grok} Translated${language}\n${limitedText(formatTextWithEntities(translation.text, translation.entities, resolved, true), 350, originalUrl)}`,
+    `${emoji} Translated${language}\n${limitedText(formatTextWithEntities(translation.text, translation.entities, resolved, true), 350, originalUrl)}`,
   );
+}
+
+function postTranslation(tweet, url) {
+  const name = tweet.translation_unavailable;
+  const content = translationText(tweet.translation, tweet.resolved_links, url) ||
+    (name && smallText("Translation to " + markdownLabel(name) + " is unavailable."));
+  return content && textDisplay(content);
 }
 
 function postMediaTags(tweet) {
@@ -656,7 +664,6 @@ function postHeader(tweet, maxLength, originalUrl) {
     smallText(replyContext(tweet)),
     postNotice(tweet)?.content,
     postBody(tweet, maxLength, originalUrl),
-    translationText(tweet.translation, tweet.resolved_links, originalUrl),
     stock?.symbol
       ? smallText([
           stock.name ? `**${markdownLabel(stock.name)}**` : "",
@@ -709,6 +716,7 @@ function fullPost(tweet, id, originalUrl, maxLength, mediaLimit) {
   return [
     repost && textDisplay(smallText(repost)),
     section(postHeader(shown, maxLength, postUrl(shown) ?? url), safeMediaUrl(profileImage(shown.user))),
+    postTranslation(shown, postUrl(shown) ?? url),
     mediaGallery(ownMedia, undefined, spoiler),
     postMediaUnavailable(shown) && textDisplay(archiveText("media", postUrl(shown) ?? url)),
     postMediaTags(shown),
@@ -777,10 +785,12 @@ export function postComponentEmbed(tweet, id, originalUrl, color, conversation =
     ], color, guest);
     if (candidate) return candidate;
   }
+  const url = postUrl(tweet, id) ?? safeLink(originalUrl);
+  const shownurl = postUrl(shown) ?? url;
   const essential = [
-    section(postHeader(tweet.retweeting ?? tweet, 320, postUrl(tweet.retweeting ?? tweet) ?? originalUrl),
-      safeMediaUrl(profileImage((tweet.retweeting ?? tweet).user))),
-    ...postDetails(tweet, postUrl(tweet, id) ?? safeLink(originalUrl)),
+    section(postHeader(shown, 320, shownurl), safeMediaUrl(profileImage(shown.user))),
+    postTranslation(shown, shownurl),
+    ...postDetails(shown, url),
   ];
   return serializePayload(main, color, guest) ?? createPayload(unavailable ? main : essential, [], color, originalUrl, guest);
 }

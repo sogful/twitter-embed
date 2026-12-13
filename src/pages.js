@@ -310,11 +310,12 @@ async function communitypreview({id, tab}, readQuery) {
     members: "communityMembersQuery",
     moderators: "communityModeratorsQuery",
     about: "CommunityRulesQuery",
-  }[tab] ?? "communityTimelineQuery";
+    tweets: "communityTimelineQuery",
+  }[tab];
   const params = {communityId: id};
   const [data, body, moderatorData] = await Promise.all([
     readQuery("CommunityByRestId", params),
-    readQuery(query, tab === "about" ? params : {...params, count: 20}),
+    query ? readQuery(query, tab === "about" ? params : {...params, count: 20}) : null,
     tab === "members" ? readQuery("communityModeratorsQuery", {...params, count: 30}) : null,
   ]);
   const primary = communityresult(data);
@@ -347,7 +348,7 @@ async function communitypreview({id, tab}, readQuery) {
     community.pinned_tweet_id,
     community.pinned_tweet_results?.result?.rest_id,
   ].filter(Boolean).map(String));
-  const posts = timelineTweets(body).slice(0, 3).map((tweet) => compactPost({...tweet, community_name: tweet.community_name || title}, {
+  const posts = timelineTweets(body).slice(0, 5).map((tweet) => compactPost({...tweet, community_name: tweet.community_name || title}, {
     metrics: false,
     requireBody: true,
     heading: tweet.pinned || pinned.has(String(tweet.id_str))
@@ -373,7 +374,9 @@ async function twitterlist({id, slug, username, tab}, readQuery) {
     const body = await readQuery(members ? "listMembersQuery" : "listSubscribersQuery", {listId, count: 10});
     return body ? listusers(members ? "Members" : "Followers", userentries(body)) : null;
   }
-  const posts = timelineTweets(await readQuery("ListTimeline", {listId, count: 5})).slice(0, 3);
+  const posts = tab === "tweets"
+    ? timelineTweets(await readQuery("ListTimeline", {listId, count: 5})).slice(0, 5)
+    : [];
   await fillCommunityNames(posts, readQuery);
   const description = value(list.description);
   const image = banner(list);

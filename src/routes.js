@@ -1,4 +1,5 @@
 import routes from "../assets/routes.json" with {type: "json"};
+import {translationLanguage} from "./translations.js";
 
 const X_HOSTS = new Set(routes.xhosts);
 const RESERVED_PROFILE_PATHS = new Set(routes.reserved);
@@ -72,6 +73,31 @@ function replySort(url, tab) {
     alias === tab || url.searchParams.has(alias)) ? "relevance" : null;
 }
 
+function timelineTab(tab, url, profile = false) {
+  if (profile && (tab === "with_replies" || tab === "replies")) return "replies";
+  if (profile && tab === "media") return "media";
+  if (tab === "tweets" || tab === "posts" ||
+    (!tab && [...url.searchParams.keys()].some((key) => /^(?:tweets|posts)$/i.test(key)))) return "tweets";
+  return undefined;
+}
+
+function pathLanguage(segment) {
+  if (!segment) return null;
+  try {
+    return translationLanguage(decodeURIComponent(segment));
+  } catch {
+    return null;
+  }
+}
+
+function queryLanguage(url) {
+  for (const [key, value] of url.searchParams) {
+    const language = value === "" && translationLanguage(key);
+    if (language) return {key, language};
+  }
+  return null;
+}
+
 function parseXUrl(url) {
   if (!X_HOSTS.has(url.hostname.toLowerCase()) ||
     !["https:", "http:"].includes(url.protocol) || url.username || url.password) return null;
@@ -82,18 +108,26 @@ function parseXUrl(url) {
   const basic = parseBasicXUrl(url);
   if (first?.toLowerCase() === "intent" && basic?.type !== "post") return basic ?? {type: "page"};
   if (basic?.type === "post") {
-    const statusTab = url.pathname.match(/\/status(?:es)?\/\d+\/([^/]+)/i)?.[1]?.toLowerCase();
+    const suffix = url.pathname.match(/\/status(?:es)?\/\d+\/(.+)/i)?.[1]?.split("/").filter(Boolean) ?? [];
+    const statusTab = suffix[0]?.toLowerCase();
     const userTab = {retweets: "retweeters", retweeters: "retweeters", reposts: "retweeters", likes: "likes", favoriters: "likes"};
     if (Object.hasOwn(userTab, statusTab)) return {type: "user-list", id: basic.id, tab: userTab[statusTab]};
-    if (statusTab && !["photo", "video", "replies", "comments"].includes(statusTab)) return {type: "page"};
+    const known = ["photo", "video", "replies", "comments"].includes(statusTab);
+    const pathlang = pathLanguage(known ? suffix.at(-1) : statusTab);
+    if (statusTab && !known && !pathlang) return {type: "page"};
+    const language = pathlang ?? queryLanguage(url)?.language;
     const replies = replySort(url, statusTab);
-    return replies ? {...basic, replies} : basic;
+    return {...basic, ...(replies ? {replies} : {}), ...(language ? {language} : {})};
   }
 
   if (first?.toLowerCase() === "i") {
     if (section === "conferences-test" && !third) return {type: "conferences"};
     if (section === "branded_likes_preview" && !third) return {type: "branded-likes"};
-    if (section === "user" && basic?.userId && tab === "bio" && !fifth) return {type: "removed-bio"};
+    if (section === "user" && basic?.userId && !fifth) {
+      if (tab === "bio") return {type: "removed-bio"};
+      const feed = timelineTab(tab, url, true);
+      if (feed) return {...basic, tab: feed};
+    }
     if (section === "chat" && third === "group_join" &&
       /^g\d+$/.test(fourth) && /^[a-z\d_-]{4,128}$/i.test(fifth) && !extra.length) {
       return {type: "chat-invite", id: fourth.slice(1), token: fifth};
@@ -104,11 +138,12 @@ function parseXUrl(url) {
     }
     if (/^\d{1,30}$/.test(third) && !fifth) {
       if (section === "article" && !tab) return {type: "article", id: third};
-      if (section === "communities" && (!tab || ["about", "members", "moderators", "join"].includes(tab))) {
-        return {type: "community", id: third, tab: tab === "join" ? undefined : tab};
+      const feed = timelineTab(tab, url);
+      if (section === "communities" && (!tab || feed || ["about", "members", "moderators", "join"].includes(tab))) {
+        return {type: "community", id: third, tab: tab === "join" ? undefined : feed ?? tab};
       }
-      if (section === "lists" && (!tab || ["members", "subscribers", "followers"].includes(tab))) {
-        return {type: "list", id: third, tab: tab === "followers" ? "subscribers" : tab};
+      if (section === "lists" && (!tab || feed || ["members", "subscribers", "followers"].includes(tab))) {
+        return {type: "list", id: third, tab: tab === "followers" ? "subscribers" : feed ?? tab};
       }
     }
   }
@@ -120,14 +155,18 @@ function parseXUrl(url) {
     if (["followers", "following", "verified_followers"].includes(section) && !third) {
       return {type: "user-list", username, tab: section};
     }
-    if (section === "lists" && /^[a-z\d_-]{1,100}$/i.test(third) && !fifth &&
-      (!tab || ["members", "subscribers", "followers"].includes(tab))) {
-      return {type: "list", username, slug: third, tab: tab === "followers" ? "subscribers" : tab};
+    if (section === "lists" && /^[a-z\d_-]{1,100}$/i.test(third) && !fifth) {
+      const feed = timelineTab(tab, url);
+      if (!tab || feed || ["members", "subscribers", "followers"].includes(tab)) {
+        return {type: "list", username, slug: third, tab: tab === "followers" ? "subscribers" : feed ?? tab};
+      }
     }
-    return {type: "page"};
+    const feed = !third && timelineTab(section, url, true);
+    return feed ? {...basic, tab: feed} : {type: "page"};
   }
   if (first?.toLowerCase() === "home" && url.searchParams.has("post_id")) return null;
-  return basic ?? {type: "page"};
+  const feed = basic?.type === "profile" && timelineTab(undefined, url, true);
+  return feed ? {...basic, tab: feed} : basic ?? {type: "page"};
 }
 
 /*//////////////////////////////////////////////////////////////////////*/
@@ -164,6 +203,21 @@ export function xEquivalentUrl(url, useGuest = false) {
   destination.username = "";
   destination.password = "";
   const target = parseXUrl(destination);
+  if (target?.tab === "tweets") {
+    destination.pathname = destination.pathname.replace(/\/(tweets|posts)\/?$/i, "");
+    for (const key of [...destination.searchParams.keys()]) {
+      if (/^(?:tweets|posts)$/i.test(key)) destination.searchParams.delete(key);
+    }
+  }
+  if (target?.type === "post" && target.language) {
+    const segments = destination.pathname.split("/").filter(Boolean);
+    if (pathLanguage(segments.at(-1)) === target.language) {
+      segments.pop();
+      destination.pathname = "/" + segments.join("/");
+    }
+    const query = queryLanguage(destination);
+    if (query) destination.searchParams.delete(query.key);
+  }
   if (target?.type === "post" && target.replies) {
     destination.pathname = destination.pathname.replace(/\/(replies|comments)\/?$/i, "");
     destination.searchParams.delete("replies");

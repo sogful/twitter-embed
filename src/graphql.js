@@ -35,15 +35,23 @@ export function resetSessionRotation() {
 export async function graphql(sessions, name, variables, { timeoutMs = 3_500 } = {}) {
   const query = X_QUERIES[name];
   if (!query) throw new Error(`Unknown twitter query ${name}`);
-  if (!sessions?.length) throw new Error("No twitter sessions configured");
 
   const url = new URL(`${GRAPHQL_BASE}/${query.id}/${name}`);
   const providers = Object.fromEntries((query.providers ?? []).map((provider) =>
     ["__relay_internal__pv__" + provider, true]));
   url.searchParams.set("variables", JSON.stringify({...providers, ...variables}));
-  if (query.features && Object.keys(query.features).length) {
-    url.searchParams.set("features", JSON.stringify(query.features));
+  const features = query.features ?? X_QUERIES[query.featuresFrom]?.features;
+  if (features && Object.keys(features).length) {
+    url.searchParams.set("features", JSON.stringify(features));
   }
+
+  return twitterJson(sessions, url, {name, timeoutMs, select: (json) => json?.data});
+}
+
+export async function twitterJson(sessions, url, {
+  name = "request", timeoutMs = 3_500, language = "en", select = (json) => json,
+} = {}) {
+  if (!sessions?.length) throw new Error("No twitter sessions configured");
 
   let lastError = null;
   const deadline = Date.now() + QUERY_BUDGET_MS;
@@ -58,7 +66,7 @@ export async function graphql(sessions, name, variables, { timeoutMs = 3_500 } =
           "x-csrf-token": session.ct0,
           "x-twitter-auth-type": "OAuth2Session",
           "x-twitter-active-user": "yes",
-          "x-twitter-client-language": "en",
+          "x-twitter-client-language": language,
           cookie: `auth_token=${session.authToken}; ct0=${session.ct0}`,
           Referer: "https://x.com/",
           "User-Agent":
@@ -83,12 +91,13 @@ export async function graphql(sessions, name, variables, { timeoutMs = 3_500 } =
         lastError.status = response.status;
         continue;
       }
-      if (!response.ok || !json?.data) {
+      const result = response.ok ? select(json) : null;
+      if (!result) {
         lastError = new Error(`twitter ${name} returned HTTP ${response.status}`);
         lastError.status = response.status;
         continue;
       }
-      return json.data;
+      return result;
     } catch (error) {
       lastError = error;
     }

@@ -223,10 +223,10 @@ function videoFromMedia(media) {
   };
 }
 
-function translated(data) {
-  const text = data?.text ?? data?.translation;
+function translated(data, provider) {
+  const text = typeof data === "string" ? data : data?.text ?? data?.translation;
   if (typeof text !== "string" || !text.trim() || data.translation_available === false) return null;
-  const code = data.destination_language ?? data.target_language;
+  const code = data.destination_language ?? data.target_language ?? data.destinationLanguage ?? data.dst_lang;
   let language = code;
   if (typeof code === "string" && /^[a-z]{2,3}(?:-[a-z\d]{2,8})*$/i.test(code)) {
     try {
@@ -235,7 +235,7 @@ function translated(data) {
       language = code;
     }
   }
-  return {text, language, entities: data.entities};
+  return {text, code, language, entities: data.entities, provider};
 }
 
 /*//////////////////////////////////////////////////////////////////////*/
@@ -351,11 +351,12 @@ export function normalizeTweet(tweet, fallbackId) {
   const article = tweet.article?.article_results?.result;
   const card = parseCard(tweet.card);
   const notePivot = tweet.birdwatch_pivot;
-  const translation = tweet.grok_translated_post_with_availability?.data ??
-    tweet.grok_translated_post_with_availability?.grok_translated_post ??
-    tweet.grok_translated_post_with_availability?.translation ?? tweet.translation;
-  const noteTranslation = notePivot?.note?.grok_translated_community_note_with_availability?.data ??
-    notePivot?.translated_subtitle ?? notePivot?.translation;
+  const groktranslation = tweet.grok_translated_post_with_availability;
+  const groknote = notePivot?.note?.grok_translated_community_note_with_availability;
+  const translation = translated(groktranslation?.data ?? groktranslation?.grok_translated_post ??
+    groktranslation?.translation, "grok") ?? translated(tweet.translation);
+  const noteTranslation = translated(groknote?.data, "grok") ??
+    translated(notePivot?.translated_subtitle ?? notePivot?.translation);
   const mediaTags = [
     ...media.flatMap((item) => item.features?.all?.tags ?? item.media_tag?.tags ?? []),
     ...Object.values(legacy.extended_entities?.media_tags ?? {}).flat(),
@@ -371,6 +372,7 @@ export function normalizeTweet(tweet, fallbackId) {
     id,
     text,
     full_text: text,
+    lang: legacy.lang ?? tweet.lang,
     community_id: /^\d{1,30}$/.test(communityId ?? "") ? String(communityId) : undefined,
     community_name: textValue(community?.name ?? community?.core?.name) || undefined,
     richtext_tags: note?.richtext?.richtext_tags,
@@ -408,7 +410,7 @@ export function normalizeTweet(tweet, fallbackId) {
     retweeting: retweeted ? normalizeTweet(retweeted) : null,
     manual_retweet: !retweeted ? text.match(/^RT\s+@([a-z\d_]{1,15})(?=[:\s]|$)/i)?.[1] ?? null : null,
     restricted_actions: restrictedActions(tweet),
-    translation: translated(translation),
+    translation,
     location: legacy.place?.country ?? tweet.place?.country ?? tweet.post_country ?? user?.about?.basedIn,
     media_tags: mediaTags,
     stock,
@@ -423,7 +425,7 @@ export function normalizeTweet(tweet, fallbackId) {
           text: notePivot.subtitle?.text || null,
           url: notePivot.destinationUrl || notePivot.destination_url || null,
           entities: notePivot.subtitle?.entities,
-          translation: translated(noteTranslation),
+          translation: noteTranslation,
         }
       : null,
     article: normalizeArticle(article),
