@@ -3,7 +3,12 @@
 <h1 align="center">twitter embeds enhanced</h1>
 </p>
 
-a cloudflare worker that provides overly formatted (component v2) embeds for discord. MAYBE it's a bit too too overboard, but i personally like it <img src="assets/lol.webp" width="18" align="center">
+a cloudflare worker that provides overly formatted (component v2) twitter embeds for discord. i made it a bit too cluttered though <img src="assets/lol.webp" width="18" align="center">
+
+### instances
+- https://x.com.coolsite.cv
+- https://x.twitter.cat
+- https://pawx.eu.cc
 
 ## supported
 - tweets<br>
