@@ -725,13 +725,17 @@ function linkCard(tweet) {
   ].filter(Boolean);
 }
 
-export function articleComponents(article, fallbackUrl, spoiler = false) {
+export function articleComponents(article, fallbackUrl, spoiler = false, limit = 220) {
   const url = articleUrl(article, fallbackUrl);
   const title = url ? linkedText(article.title, url) : markdownLabel(article.title);
-  const description = limitedText(markdownLabel(article.preview), 220, url);
+  const text = literalMarkdown(article.text || article.preview || "");
+  let description = limitedText(text, limit, url);
+  if (!article.text && description && description === text && url) {
+    description = description.replace(/(?:…|\.{3})$/, "") + "… " + linkedText("Show more", url);
+  }
   return [
     mediaGallery([article.image], undefined, spoiler),
-    textDisplay(smallText([title, description].filter(Boolean).join("\n"))),
+    textDisplay(smallText([EMOJI.twitter + " Article", title, description].filter(Boolean).join("\n"))),
   ].filter(Boolean);
 }
 
@@ -791,7 +795,7 @@ function postHeader(tweet, maxLength, originalUrl) {
   ].filter(Boolean).join("\n");
 }
 
-function postDetails(tweet, url) {
+export function postDetails(tweet, url = postUrl(tweet)) {
   const views = postViews(tweet);
   const count = views == null ? null : new Intl.NumberFormat("en").format(Number(views));
   const location = typeof tweet.location === "string" ? markdownLabel(tweet.location) : "";
@@ -921,7 +925,7 @@ export function postComponentEmbed(tweet, id, originalUrl, color, conversation =
     section(postHeader(shown, 320, shownurl), safeMediaUrl(profileImage(shown.user))),
     ...postDetails(shown, shownurl),
   ];
-  return createPayload(unavailable ? fullPost(tweet, id, originalUrl, 320, 1) : essential, [],
+  return createPayload(unavailable || shown.article?.title ? fullPost(tweet, id, originalUrl, 320, 1) : essential, [],
     color, originalUrl, guest);
 }
 

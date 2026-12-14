@@ -150,6 +150,7 @@ function parseXUrl(url) {
 
   const username = basic?.username;
   if (basic?.type === "profile" && section && first?.toLowerCase() !== "i") {
+    if (section === "article" && /^\d{1,30}$/.test(third) && !fourth) return {type: "article", id: third};
     if (section === "about" && !third) return {type: "about-user", username};
     if (section === "bio" && !third) return {type: "removed-bio"};
     if (["followers", "following", "verified_followers"].includes(section) && !third) {

@@ -605,6 +605,7 @@ test("standalone article links use the referenced post to build the preview", as
   const url = "https://x.com/i/article/123";
   const article = target(url);
   assert.deepEqual(article, {type: "article", id: "123"});
+  assert.deepEqual(target("https://x.com/alice/article/456"), {type: "article", id: "456"});
   const image = "https://pbs.twimg.com/media/article.jpg";
   const result = await specializedPreview({...article, originalUrl: url}, {
     readQuery: (query, params) => {
@@ -614,19 +615,62 @@ test("standalone article links use the referenced post to build the preview", as
     },
     readTweet: (id) => {
       assert.equal(id, "456");
-      return {article: {id: "123", title: "An article", preview: "The opening paragraph", image}};
+      return {id_str: id, view_count: 740, favorite_count: 8,
+        article: {id: "123", title: "An article", text: "The opening paragraph", image}};
     },
   });
   assert.equal(result.required[0].items[0].media.url, image);
-  assert.equal(result.required[1].content, "-# [An article](https://x.com/i/article/123)\n-# The opening paragraph");
+  assert.equal(result.required[1].content,
+    "-# <:tw:1580714581058125865> Article\n-# [An article](https://x.com/i/article/123)\n-# The opening paragraph");
+  assert.match(result.footer[0].content, /740 Views/);
+  assert.match(result.footer.at(-1).content, /https:\/\/x.com\/intent\/like\?tweet_id=456/);
+  const alias = await specializedPreview({...target("https://x.com/alice/article/456"),
+    originalUrl: "https://x.com/alice/article/456"}, {
+    readQuery: () => null,
+    readTweet: (id) => ({id_str: id, article: {id: "123", title: "An article", text: "Full opening", image}}),
+  });
+  assert.equal(alias.originalUrl, url);
   const post = {
     id_str: "456",
     user: {screen_name: "alice"},
     article: {id: "123", title: "An article", image},
+    text: "Introduction https://t.co/abcd https://x.com/alice/article/456",
+    entities: {urls: [{url: "https://t.co/abcd", expanded_url: url}]},
     photos: [{url: image + "?name=large"}],
   };
   const {component} = JSON.parse(postComponentEmbed(post, "456", "https://x.com/alice/status/456"));
   assert.deepEqual(component.components.filter(({type}) => type === 12).flatMap(({items}) => items.map(({media}) => media.url)), [image]);
+  assert.equal(component.components[0].content.split("\n").at(-1), "Introduction");
+  assert.match(component.components.find(({content}) => content?.includes("An article")).content, /<:tw:1580714581058125865> Article/);
+});
+
+test("article aliases use the public tweet cover, full excerpt, and action counts", async (context) => {
+  const image = "https://pbs.twimg.com/media/cover.jpg";
+  const opening = "This is the full article opening. ".repeat(130);
+  const article = {
+    rest_id: "123",
+    title: "An article",
+    preview_text: "This is a short excerpt",
+    cover_media: {media_info: {original_img_url: image}},
+  };
+  context.mock.method(globalThis, "fetch", async (input) => {
+    const url = new URL(input);
+    if (url.hostname === "cdn.syndication.twimg.com") {
+      assert.equal(url.searchParams.get("id"), "456");
+      return Response.json({id_str: "456", article, user: {screen_name: "alice"}});
+    }
+    assert.equal(url.href, "https://api.fxtwitter.com/status/456");
+    return Response.json({tweet: {id: "456", views: 740, likes: 8,
+      article: {...article, content: {blocks: [{text: opening}]}}}});
+  });
+  const response = await handleRequest(discordRequest("https://pawx.eu.cc/alice/article/456"));
+  const {components} = getComponentEmbed(await response.text());
+  const text = components.filter(({type}) => type === 10).map(({content}) => content).join("\n");
+  assert.equal(components[0].items[0].media.url, image);
+  assert.ok(text.includes(opening.slice(0, 1000)));
+  assert.ok(text.includes("[Show more](https://x.com/i/article/123)"));
+  assert.ok(text.includes("740 Views"));
+  assert.match(text, /\[8\]\(https:\/\/x.com\/intent\/like\?tweet_id=456\)/);
 });
 
 test("missing tweet counts leave the main actions available", () => {

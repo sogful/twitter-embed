@@ -9,6 +9,7 @@ import {
   linkButton,
   markdownLabel,
   mediaGallery,
+  postDetails,
   section,
   separator,
   smallText,
@@ -17,7 +18,7 @@ import {
   titleAction,
 } from "./embeds.js";
 import {EMOJI, emspace, cleanLocation, formatCount, formatDate, formatTextWithEntities, hasMediaWarning, linkedText, literalMarkdown, userBadges} from "./format.js";
-import {normalizeAbout, normalizeArticle, normalizeSpotlights, normalizeUser, timelineTweets} from "./normalize.js";
+import {mergeArticle, normalizeAbout, normalizeArticle, normalizeSpotlights, normalizeUser, timelineTweets} from "./normalize.js";
 import {profileImage} from "./profile.js";
 import {mediaTimelineTweets} from "./timelines.js";
 
@@ -417,16 +418,20 @@ async function userlist({tab, id, username}, readQuery) {
 async function articlepreview(target, readQuery, readTweet) {
   const data = await readQuery("ArticleByEntityIdQuery", {articleEntityId: target.id});
   const entity = data?.article_result_by_rest_id?.result;
-  const tweetId = entity?.metadata?.tweet_results?.rest_id;
-  let article = normalizeArticle(entity);
-  let spoiler = false;
-  if (!article && /^\d{1,30}$/.test(tweetId ?? "")) {
-    const tweet = await readTweet(tweetId);
-    article = tweet?.article;
-    spoiler = hasMediaWarning(tweet);
-  }
+  const backer = entity?.metadata?.tweet_results;
+  const tweetId = backer?.rest_id ?? backer?.result?.rest_id;
+  const tweet = await readTweet(/^\d{1,30}$/.test(tweetId ?? "") ? tweetId : target.id);
+  if (tweet?.__typename === "TweetTombstone" || tweet?.user?.protected) return null;
+  const article = mergeArticle(normalizeArticle(entity), tweet?.article);
   if (!article) return null;
-  return preview(article.title, article.preview, spoiler ? null : article.image, articleComponents(article, target.originalUrl, spoiler));
+  const spoiler = hasMediaWarning(tweet);
+  const url = /^\d{1,30}$/.test(article.id ?? "") ? "https://x.com/i/article/" + article.id : target.originalUrl;
+  return {
+    ...preview(article.title, article.preview || article.text, spoiler ? null : article.image,
+      articleComponents(article, url, spoiler, 2400)),
+    originalUrl: url,
+    footer: tweet ? postDetails(tweet) : [],
+  };
 }
 
 export async function specializedPreview(target, {readQuery, readTweet, pageMetadata, readHistory, readProfile, readContact}) {

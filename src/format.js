@@ -176,15 +176,23 @@ export function formatPostText(tweet) {
   ];
   const quotedId = tweet?.quoting?.id_str ?? tweet?.quoting?.id;
   const quoteSuffix = /^\d+$/.test(quotedId) ? new RegExp("/status(?:es)?/" + quotedId + "(?:[/?#]|$)") : null;
+  const articleIds = tweet?.article?.title ? [tweet.article.id, tweet.id_str ?? tweet.id].map(String) : [];
+  const isArticleLink = (url) => {
+    const id = url?.match(/^https?:\/\/(?:www\.|mobile\.)?(?:x|twitter)\.com\/[a-z\d_]{1,15}\/article\/(\d+)(?:[/?#]|$)/i)?.[1];
+    return articleIds.includes(id);
+  };
   const urls = entityList(entities, "urls").filter((entity) => {
     const destination = entityDestination(entity, resolved) ?? "";
-    const articleLink = tweet?.article?.id && /^https:\/\/(?:x|twitter)\.com\/i\/article\//i.test(destination)
-      && destination.split(/[?#]/, 1)[0].endsWith("/" + tweet.article.id);
-    if (!articleLink && !quoteSuffix?.test(destination)) return true;
+    if (!isArticleLink(destination) && !quoteSuffix?.test(destination)) return true;
     media.push(entity);
     return false;
   });
   const raw = String(tweet?.full_text ?? tweet?.text ?? "");
+  if (articleIds.length) {
+    for (const [url] of raw.matchAll(/https?:\/\/[^\s<>()]+/gi)) {
+      if (isArticleLink(url)) media.push({url});
+    }
+  }
   const replyStart = Array.from(raw).slice(0, tweet?.reply_text_start ?? 0).join("").length;
   const repost = tweet?.manual_retweet ? raw.match(/^RT\s+@[a-z\d_]{1,15}(?=[:\s]|$):?\s*/i)?.[0].length ?? 0 : 0;
   const start = Math.max(replyStart, repost);

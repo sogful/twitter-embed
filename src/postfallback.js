@@ -1,5 +1,5 @@
 import {isPartialPost} from "./format.js";
-import {normalizeTweet} from "./normalize.js";
+import {mergeArticle, normalizeArticle, normalizeTweet} from "./normalize.js";
 
 const countfields = {
   reply_count: "replies",
@@ -64,7 +64,8 @@ export function applyPostSupplement(tweet, fields) {
   const partial = isPartialPost(tweet);
   for (const [field, value] of Object.entries(fields)) {
     const count = countfields[field];
-    if (count ? missingCount(tweet, field, count) : partial) tweet[field] = value;
+    if (field === "article") tweet.article = mergeArticle(tweet.article, value);
+    else if (count ? missingCount(tweet, field, count) : partial) tweet[field] = value;
   }
 }
 
@@ -73,7 +74,7 @@ export async function supplementPost(tweet, read, maxBytes) {
   if (!/^\d{1,30}$/.test(id) || tweet.__typename === "TweetTombstone" || tweet.user?.protected) return {};
   const fields = Object.entries(countfields).filter(([field, name]) => missingCount(tweet, field, name));
   const partial = isPartialPost(tweet);
-  if (!fields.length && !partial) return {};
+  if (!fields.length && !partial && (!tweet.article || (tweet.article.text && tweet.article.image))) return {};
 
   const [note, record] = await Promise.all([
     partial ? publicNote(tweet, id, read).catch(() => null) : null,
@@ -83,6 +84,8 @@ export async function supplementPost(tweet, read, maxBytes) {
     const count = [note?.[field], record?.[name]].find((value) => Number.isSafeInteger(value) && value >= 0);
     return Number.isSafeInteger(count) && count >= 0 ? [[field, count]] : [];
   }));
+  const article = normalizeArticle(record?.article);
+  if (article) counts.article = article;
   if (!partial) return counts;
 
   const text = note?.text ?? (record?.is_note_tweet ? record.text : null);

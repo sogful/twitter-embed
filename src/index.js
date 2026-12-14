@@ -10,6 +10,7 @@ export {UpstreamError} from "./html.js";
 import {
   affiliationHandles,
   normalizeAbout,
+  normalizeArticle,
   normalizeStock,
   normalizeSpotlights,
   normalizeTweet,
@@ -142,7 +143,9 @@ async function fetchSyndicationTweet(id) {
     cacheTtl: 300,
     timeoutMs: 4_000,
   });
-  return JSON.parse(new TextDecoder().decode(bytes));
+  const tweet = JSON.parse(new TextDecoder().decode(bytes));
+  if (tweet?.article) tweet.article = normalizeArticle(tweet.article);
+  return tweet;
 }
 
 async function fetchTweet(id, env) {
@@ -814,7 +817,8 @@ function unavailablePostResponse(tweet, target, currentUrl) {
 /*//////////////////////////////////////////////////////////////////////*/
 
 function previewResponse(preview, currentUrl, originalUrl, guest) {
-  const {required, optional, footer, ...metadata} = preview;
+  const {required, optional, footer, originalUrl: canonical, ...metadata} = preview;
+  originalUrl = canonical ?? originalUrl;
   const componentEmbed = createPayload(required, optional, null, originalUrl, guest, footer);
   return htmlResponse(pageHtml({...metadata, currentUrl, originalUrl, componentEmbed, guest}));
 }
@@ -827,13 +831,19 @@ async function specializedPage(target, currentUrl, originalUrl, env) {
     if (!sessions.length) return null;
     try {
       const data = await graphql(sessions, query, variables);
-      if (query !== "communityTimelineMediaQuery") await unfurlPreviewLinks(data);
+      if (query !== "communityTimelineMediaQuery" && query !== "ArticleByEntityIdQuery") await unfurlPreviewLinks(data);
       return data;
     } catch {
       return null;
     }
   };
-  const readTweet = (id) => fetchAuthenticatedTweet(id, env).catch(() => null);
+  const readTweet = async (id) => {
+    const tweet = await fetchTweet(id, env).catch(() => null);
+    if (tweet && !tweet.user?.protected) {
+      applyPostSupplement(tweet, await supplementPost(tweet, fetchFromX, TWEET_MAX_BYTES));
+    }
+    return tweet;
+  };
   const readHistory = (username) => fetchUsernameHistory(username, env);
   const readContact = async (username) => {
     try {

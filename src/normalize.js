@@ -318,12 +318,28 @@ function restrictedActions(tweet) {
 }
 
 export function normalizeArticle(article) {
-  if (!article?.title && !article?.content_state?.title) return null;
+  const title = textValue(article?.title ?? article?.content_state?.title);
+  if (!title) return null;
+  const blocks = article.content_state?.blocks ?? article.content?.blocks;
+  const text = Array.isArray(blocks) ? blocks.map((block) => textValue(block?.text)).filter(Boolean).join("\n\n") : "";
   return {
     id: article.rest_id ?? article.id,
-    title: article.title ?? article.content_state?.title,
-    preview: article.preview_text ?? article.content_state?.blocks?.map(({text}) => text).filter(Boolean).join("\n"),
+    title,
+    preview: textValue(article.preview_text),
+    text,
     image: article.cover_media?.media_info?.original_img_url,
+  };
+}
+
+export function mergeArticle(article, fallback) {
+  if (!article || !fallback) return article ?? fallback;
+  if (article.id && fallback.id && String(article.id) !== String(fallback.id)) return article;
+  return {
+    id: article.id ?? fallback.id,
+    title: article.title || fallback.title,
+    preview: article.preview || fallback.preview,
+    text: article.text || fallback.text,
+    image: article.image || fallback.image,
   };
 }
 
@@ -391,7 +407,7 @@ export function normalizeTweet(tweet, fallbackId) {
     legacy.quoted_status_result?.result;
   const retweeted = legacy.retweeted_status_results?.result ?? legacy.retweeted_status_result?.result ??
     tweet.retweeted_status_results?.result ?? tweet.retweeted_status_result?.result ?? tweet.retweeted_tweet_results?.result;
-  const article = tweet.article?.article_results?.result;
+  const article = tweet.article?.article_results?.result ?? tweet.article;
   const card = parseCard(tweet.card);
   const notePivot = tweet.birdwatch_pivot;
   const groktranslation = tweet.grok_translated_post_with_availability;
