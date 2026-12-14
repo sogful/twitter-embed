@@ -775,15 +775,18 @@ test("standalone article links use the referenced post to build the preview", as
     },
     readTweet: (id) => {
       assert.equal(id, "456");
-      return {id_str: id, view_count: 740, favorite_count: 8,
+      return {id_str: id, view_count: 740, favorite_count: 8, user: {name: "Alice", screen_name: "alice"},
         article: {id: "123", title: "An article", text: "The opening paragraph", image}};
     },
   });
   assert.equal(result.required[0].items[0].media.url, image);
   assert.equal(result.required[1].content,
-    "-# <:tw:1580714581058125865> Article\n-# [An article](https://x.com/i/article/123)\n-# The opening paragraph");
-  assert.match(result.footer[0].content, /740 Views/);
-  assert.match(result.footer.at(-1).content, /https:\/\/x.com\/intent\/like\?tweet_id=456/);
+    "-# <:tw:1580714581058125865> Article\n### [An article](https://x.com/i/article/123)");
+  assert.match(result.required[2].content, /\*\*Alice\*\*\n-# \[@alice\]/);
+  assert.match(result.required[3].content, /https:\/\/x.com\/intent\/like\?tweet_id=456/);
+  assert.match(result.required[3].content, /> 740/);
+  assert.equal(result.required[4].type, 14);
+  assert.equal(result.required[5].content, "The opening paragraph");
   const alias = await specializedPreview({...target("https://x.com/alice/article/456"),
     originalUrl: "https://x.com/alice/article/456"}, {
     readQuery: () => null,
@@ -793,7 +796,12 @@ test("standalone article links use the referenced post to build the preview", as
   const post = {
     id_str: "456",
     user: {screen_name: "alice"},
-    article: {id: "123", title: "An article", image},
+    article: normalizeSyndicationTweet({article: {id: "123", title: "An article", plain_text: "Unformatted fallback",
+      cover_media: {media_info: {original_img_url: image}}, content: {
+        blocks: [{type: "header-two", text: "A section"}, {type: "unstyled", text: "Bold and link",
+          inlineStyleRanges: [{offset: 0, length: 4, style: "BOLD"}], entityRanges: [{offset: 9, length: 4, key: 0}]}],
+        entityMap: {0: {type: "LINK", data: {url: "https://example.com/"}}},
+      }}}).article,
     text: "Introduction https://t.co/abcd https://x.com/alice/article/456",
     entities: {urls: [{url: "https://t.co/abcd", expanded_url: url}]},
     photos: [{url: image + "?name=large"}],
@@ -802,6 +810,8 @@ test("standalone article links use the referenced post to build the preview", as
   assert.deepEqual(component.components.filter(({type}) => type === 12).flatMap(({items}) => items.map(({media}) => media.url)), [image]);
   assert.equal(component.components[0].content.split("\n").at(-1), "Introduction");
   assert.match(component.components.find(({content}) => content?.includes("An article")).content, /<:tw:1580714581058125865> Article/);
+  assert.match(component.components.at(-1).content, /^### A section\n\n\*\*Bold\*\* and \[link\]\(https:\/\/example.com\/\)$/);
+  assert.equal(component.components.at(-2).type, 14);
 });
 
 test("article aliases use the public tweet cover, full excerpt, and action counts", async (context) => {
@@ -829,7 +839,7 @@ test("article aliases use the public tweet cover, full excerpt, and action count
   assert.equal(components[0].items[0].media.url, image);
   assert.ok(text.includes(opening.slice(0, 1000)));
   assert.ok(text.includes("[Show more](https://x.com/i/article/123)"));
-  assert.ok(text.includes("740 Views"));
+  assert.match(text, /> 740/);
   assert.match(text, /\[8\]\(https:\/\/x.com\/intent\/like\?tweet_id=456\)/);
 });
 

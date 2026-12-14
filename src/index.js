@@ -10,6 +10,7 @@ export { resolveTarget } from "./routes.js";
 export {UpstreamError} from "./html.js";
 import {
   affiliationHandles,
+  mergeArticle,
   normalizeAbout,
   normalizeStock,
   normalizeSyndicationTweet,
@@ -25,7 +26,7 @@ import {fillPublicProfileReplies, profileTimeline} from "./timelines.js";
 import {applyPostTranslation, defaultPostTranslation} from "./translations.js";
 import { unfurlPreviewLinks } from "./unfurl.js";
 import { metadataPreview, missingPreview, specializedPreview, unavailablePreview } from "./pages.js";
-import {applyPostSupplement, supplementPost} from "./postfallback.js";
+import {applyPostSupplement, fillPostCounts, supplementPost} from "./postfallback.js";
 import {pageMetadataFromHtml, readPublicArticle, readPublicDisclosures, readPublicSpace} from "./publicpages.js";
 import {spaceIdFromTweet} from "./spaces.js";
 import {
@@ -746,8 +747,15 @@ async function postPage(target, currentUrl, env) {
   const [stock] = await Promise.all([
     fetchStock(enrichedTweet, env),
     ((shown.id_str ?? shown.id) === (source.id_str ?? source.id)
-      ? earlySupplement : supplementPost(shown, fetchFromX, TWEET_MAX_BYTES)).then((fields) => {
+      ? earlySupplement : supplementPost(shown, fetchFromX, TWEET_MAX_BYTES)).then(async (fields) => {
       applyPostSupplement(shown, fields);
+      if (shown.article && (!shown.article.content || (shown.view_count ?? shown.views?.count ?? shown.stats?.views) == null)) {
+        const publicArticle = await readPublicArticle(postOriginalUrl(shown, shownId), shownId, fetchFromX);
+        if (publicArticle) {
+          fillPostCounts(shown, publicArticle);
+          shown.article = mergeArticle(shown.article, publicArticle.article);
+        }
+      }
       return unfurlPreviewLinks(enrichedTweet, conversation.ancestors, conversation.replies);
     }),
     target.language && applyPostTranslation(shown, id, target.language, loadSessions(env)),

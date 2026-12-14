@@ -9,7 +9,6 @@ import {
   linkButton,
   markdownLabel,
   mediaGallery,
-  postDetails,
   section,
   separator,
   showMore,
@@ -430,7 +429,7 @@ async function articlepreview(target, readQuery, readTweet, readArticle) {
   const id = /^\d{1,30}$/.test(tweetId ?? "") ? tweetId : target.id;
   let tweet = await readTweet(id);
   if (tweet?.user?.protected || tweet?.notice?.kind === "private") return null;
-  if (!tweet?.article?.image || !tweet.article.text) {
+  if (!tweet?.article?.image || !tweet.article.content) {
     const publicTweet = await readArticle?.(target.originalUrl, id);
     if (publicTweet && (!tweet || tweet.__typename === "TweetTombstone")) tweet = publicTweet;
     else if (publicTweet) {
@@ -444,9 +443,8 @@ async function articlepreview(target, readQuery, readTweet, readArticle) {
   const url = article.url ?? (/^\d{1,30}$/.test(article.id ?? "") ? "https://x.com/i/article/" + article.id : target.originalUrl);
   return {
     ...preview(article.title, article.preview || article.text, spoiler ? null : article.image,
-      articleComponents(article, url, spoiler, 2400)),
+      articleComponents(article, url, spoiler, 2400, tweet)),
     originalUrl: url,
-    footer: tweet ? postDetails(tweet) : [],
   };
 }
 

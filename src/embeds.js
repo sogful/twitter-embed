@@ -28,6 +28,7 @@ import {
 import {guestLink} from "./routes.js";
 import {spaceSummary} from "./spaces.js";
 import {MAX_MEDIA_ITEMS, postMedia, postMediaUnavailable, safeLink, safeMediaUrl, selectedPostMedia} from "./postmedia.js";
+import {articletext} from "./articletext.js";
 
 const MAX_PAYLOAD_BYTES = 3_000;
 const MAX_COMPONENTS = 40;
@@ -366,15 +367,16 @@ function postAuthor(tweet) {
   return `**${[markdownLabel(name), ...badges].join(" ")}**`;
 }
 
-function postTimestamp(tweet, url, timeFirst = false) {
+function postTimestamp(tweet, url, layout = "date-time") {
   const id = String(tweet?.id_str ?? tweet?.id ?? "");
   const snowflake = /^\d{16,20}$/.test(id) ? Number((BigInt(id) >> 22n) + 1288834974657n) : null;
   const provided = new Date(tweet?.created_at ?? NaN);
   const timestamp = Number.isFinite(provided.getTime())
     ? provided : snowflake && snowflake <= Date.now() + 86_400_000 ? snowflake : null;
-  const date = formatDate(timestamp, {month: "short", day: "numeric", year: "numeric"});
+  const sameYear = timestamp != null && new Date(timestamp).getUTCFullYear() === new Date().getUTCFullYear();
+  const date = formatDate(timestamp, {month: "short", day: "numeric", ...(layout !== "date" || !sameYear ? {year: "numeric"} : {})});
   const time = formatDate(timestamp, {hour: "numeric", minute: "2-digit"});
-  const label = date && time ? (timeFirst ? `${time} · ${date}` : `${date} ${time}`) : "View tweet";
+  const label = date && time ? {"time-date": `${time} · ${date}`, "date-time": `${date} ${time}`, date}[layout] : "View tweet";
   return url ? linkedText(label, url) : date && time ? label : "";
 }
 
@@ -655,17 +657,28 @@ function linkCard(tweet, limit = 280) {
   ].filter(Boolean);
 }
 
-export function articleComponents(article, fallbackUrl, spoiler = false, limit = 220) {
+export function articleComponents(article, fallbackUrl, spoiler = false, limit = 220, tweet) {
   const url = articleUrl(article, fallbackUrl);
-  const title = url ? linkedText(article.title, url) : markdownLabel(article.title);
-  const text = literalMarkdown(article.text || article.preview || "");
-  let description = limitedText(text, limit, url);
-  if (!article.text && description && description === text && url) {
-    description = description.replace(/(?:…|\.{3})$/, "") + "… " + linkedText("Show more", url);
-  }
+  const name = article.title.replace(/\s*\n\s*/g, " ");
+  const link = url ? linkedText(name, url) : "";
+  const destination = link.lastIndexOf("](");
+  const title = link ? link.slice(0, destination).replace(/[`*_~|<>]/g, "\\$&") + link.slice(destination) : literalMarkdown(name);
+  const body = articletext(article, limit, url);
+  const handle = tweetHandle(tweet);
+  const byline = tweet && [
+    tweet.user && postAuthor(tweet),
+    smallText([
+      handle && linkedText("@" + handle, "https://x.com/" + handle),
+      postTimestamp(tweet, postUrl(tweet), "date"),
+    ].filter(Boolean).join(" · ")),
+  ].filter(Boolean).join("\n");
   return [
     mediaGallery([article.image], undefined, spoiler),
-    textDisplay(smallText([EMOJI.twitter + " Article", title, description].filter(Boolean).join("\n"))),
+    textDisplay(smallText(EMOJI.twitter + " Article") + "\n### " + title),
+    byline && section(byline, safeMediaUrl(profileImage(tweet.user))),
+    tweet && textDisplay(smallText(postMetrics(tweet, true))),
+    body && tweet && separator(),
+    body && textDisplay(body),
   ].filter(Boolean);
 }
 
@@ -731,7 +744,7 @@ export function postDetails(tweet, url = postUrl(tweet)) {
   const quotes = tweet.quote_count ?? tweet.stats?.quotes;
   const retweets = tweet.retweet_count ?? tweet.stats?.retweets;
   const dated = [
-    postTimestamp(tweet, url, true),
+    postTimestamp(tweet, url, "time-date"),
     url && Number(quotes) > 0 ? linkedText(`${formatCount(quotes)} Quote Tweet${Number(quotes) === 1 ? "" : "s"}`, url + "/quotes") : "",
     url && Number(retweets) > 0 ? linkedText(`${formatCount(retweets)} Retweet${Number(retweets) === 1 ? "" : "s"}`, url + "/retweets") : "",
     count && count !== "NaN" ? count + " Views" : "",
@@ -753,11 +766,15 @@ function fullPost(tweet, id, originalUrl, maxLength, mediaLimit, translationLeng
     return [repost && textDisplay(smallText(repost)), ...postTombstone(shown, postUrl(shown) ?? url)].filter(Boolean);
   }
   const spoiler = hasMediaWarning(shown);
-  const card = shown.article?.title ? articleComponents(shown.article, postUrl(shown) ?? url, spoiler) : linkCard(shown, cardLimit);
+  const article = shown.article?.title;
+  const card = article ? articleComponents(shown.article, postUrl(shown) ?? url, spoiler, maxLength, shown) : linkCard(shown, cardLimit);
   const media = postMedia(shown, card, {gifOrigin});
+  const commentary = article ? [postNotice(shown)?.content, postBody(shown, maxLength, postUrl(shown) ?? url), postDisclosures(shown)]
+    .filter(Boolean).join("\n") : "";
   return [
     repost && textDisplay(smallText(repost)),
-    section(postHeader(shown, maxLength, postUrl(shown) ?? url), safeMediaUrl(profileImage(shown.user))),
+    article ? commentary && textDisplay(commentary)
+      : section(postHeader(shown, maxLength, postUrl(shown) ?? url), safeMediaUrl(profileImage(shown.user))),
     translationLength && textDisplay(postTranslationText(shown, postUrl(shown) ?? url, translationLength)),
     ...mediagalleries(media.urls.slice(0, mediaLimit), spoiler, gifOrigin),
     media.urls.length > mediaLimit && textDisplay(smallText(linkedText("View all media", postUrl(shown) ?? url))),
@@ -770,7 +787,7 @@ function fullPost(tweet, id, originalUrl, maxLength, mediaLimit, translationLeng
     ...quotePreview(shown),
     ...card,
     notePreview(shown, postUrl(shown) ?? url, translateNote),
-    ...postDetails(shown, postUrl(shown) ?? url),
+    ...(article ? [] : postDetails(shown, postUrl(shown) ?? url)),
   ].filter(Boolean);
 }
 
@@ -799,8 +816,8 @@ export function postComponentEmbed(tweet, id, originalUrl, color, conversation =
     if (!publicArticle?.article) return createPayload(postTombstone(tweet, originalUrl), [], color, originalUrl, guest);
     return createPayload([
       postNotice(tweet),
-      ...articleComponents(publicArticle.article, originalUrl, true, 1800),
-    ], [], color, originalUrl, guest, postDetails(publicArticle));
+      ...articleComponents(publicArticle.article, originalUrl, true, 1800, publicArticle),
+    ], [], color, originalUrl, guest);
   }
   const shown = displayedTweet(tweet);
   const unavailable = postMediaUnavailable(shown);
@@ -823,7 +840,7 @@ export function postComponentEmbed(tweet, id, originalUrl, color, conversation =
     (conversation.showReplies && Number(shown.reply_count) > following.length)
   ) && showMore(originalUrl);
   const cap = (text) => Math.min(Array.from(text).length, MAX_PAYLOAD_BYTES);
-  const bodyLength = cap(displayedPostText(shown));
+  const bodyLength = Math.max(cap(displayedPostText(shown)), cap(shown.article?.text || shown.article?.preview || ""));
   const translationLength = shown.translation_only ? 0 : cap(displayedPostText({...shown, translation_only: true}));
   const fitTranslations = (build, body) => {
     const translated = translationLength

@@ -82,7 +82,7 @@ export async function supplementPost(tweet, read, maxBytes, {countsOnly = false}
   if (!/^\d{1,30}$/.test(id) || tweet.__typename === "TweetTombstone" || tweet.user?.protected) return {};
   const fields = Object.entries(countfields).filter(([field, name]) => missingCount(tweet, field, name));
   const partial = !countsOnly && isPartialPost(tweet);
-  if (!fields.length && !partial && (countsOnly || !tweet.article || (tweet.article.text && tweet.article.image))) return {};
+  if (!fields.length && !partial && (countsOnly || !tweet.article || (tweet.article.content && tweet.article.image))) return {};
 
   const [note, record] = await Promise.all([
     partial ? publicNote(tweet, id, read).catch(() => null) : null,

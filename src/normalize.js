@@ -324,14 +324,15 @@ function restrictedActions(tweet) {
 export function normalizeArticle(article) {
   const title = textValue(article?.title ?? article?.content_state?.title);
   if (!title) return null;
-  const blocks = article.content_state?.blocks ?? article.content?.blocks;
-  const text = textValue(article.plain_text) ||
-    (Array.isArray(blocks) ? blocks.map((block) => textValue(block?.text)).filter(Boolean).join("\n\n") : "");
+  const content = [article.content_state, article.content].find((state) =>
+    Array.isArray(state?.blocks) && state.blocks.some((block) => textValue(block?.text)));
+  const text = content?.blocks.map((block) => textValue(block?.text)).join("\n\n").trim() || textValue(article.plain_text);
   return {
     id: article.rest_id ?? article.id,
     title,
     preview: textValue(article.preview_text),
     text,
+    content,
     image: (article.cover_media ?? article.cover_media_results?.result)?.media_info?.original_img_url,
   };
 }
@@ -343,7 +344,8 @@ export function mergeArticle(article, fallback) {
     id: article.id ?? fallback.id,
     title: article.title || fallback.title,
     preview: article.preview || fallback.preview,
-    text: article.text || fallback.text,
+    text: (article.content ? article.text : fallback.content ? fallback.text : article.text) || fallback.text,
+    content: article.content ?? fallback.content,
     image: article.image || fallback.image,
     url: article.url || fallback.url,
   };
