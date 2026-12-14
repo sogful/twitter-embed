@@ -109,7 +109,7 @@ export function postMedia(tweet, card = [], {includeFallback = true, compactVide
   const summaryDuration = tweet?.video?.durationMs;
   const removed = new Map(details.filter((media) => media.media_url_https && dmcaPlaceholder(media))
     .map((media) => [media.media_url_https, dmcaPlaceholder(media)]));
-  const urls = (tweet?.photos ?? []).map(({url}) => removed.get(url) ?? url).filter(Boolean);
+  const urls = [];
   const watch = new Set();
   let oversized = false;
   const addPlayable = ({url, watch: direct, oversized: tooLarge}) => {
@@ -132,6 +132,7 @@ export function postMedia(tweet, card = [], {includeFallback = true, compactVide
       urls.push(media.media_url_https);
     }
   }
+  urls.push(...(tweet?.photos ?? []).map(({url}) => removed.get(url) ?? url).filter(Boolean));
 
   const video = details.find((media) => media.type === "video" || media.type === "animated_gif");
   const detailed = video?.video_info?.variants ?? [];
@@ -154,6 +155,6 @@ export function postMedia(tweet, card = [], {includeFallback = true, compactVide
   const unique = [...new Set(urls.map((url) => safeMediaUrl(url, gifOrigin)).filter(Boolean))].filter((url) => {
     const {origin, pathname} = new URL(url);
     return !artwork.includes(origin + pathname);
-  }).slice(0, MAX_MEDIA_ITEMS);
+  });
   return {urls: unique, oversized, watch: [...watch]};
 }

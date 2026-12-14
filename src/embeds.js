@@ -73,11 +73,21 @@ export function section(content, imageUrl, imageDescription, spoiler = false) {
   return component;
 }
 
+const gallerylimit = 9;
+
 export function mediaGallery(urls, description, spoiler = false, gifOrigin) {
   const items = [...new Set(urls.map((url) => safeMediaUrl(url, gifOrigin)).filter(Boolean))]
-    .slice(0, MAX_MEDIA_ITEMS)
+    .slice(0, gallerylimit)
     .map((url) => ({media: {url}, ...(description ? {description} : {}), ...(spoiler ? {spoiler} : {})}));
   return items.length ? { type: 12, items } : null;
+}
+
+function mediagalleries(urls, spoiler, giforigin) {
+  const unique = [...new Set(urls.map((url) => safeMediaUrl(url, giforigin)).filter(Boolean))];
+  return [
+    mediaGallery(unique.slice(0, gallerylimit), undefined, spoiler, giforigin),
+    mediaGallery(unique.slice(gallerylimit, MAX_MEDIA_ITEMS), undefined, spoiler, giforigin),
+  ];
 }
 
 export function linkButton(label, url, emoji) {
@@ -105,9 +115,11 @@ export function separator() {
 
 export function postMediaOnlyEmbed(tweet, index, gifOrigin) {
   const shown = displayedTweet(tweet);
-  const gallery = mediaGallery(selectedPostMedia(shown, index, gifOrigin),
-    undefined, hasMediaWarning(shown), gifOrigin);
-  return gallery ? serializePayload([gallery], null) : null;
+  const urls = [...new Set(selectedPostMedia(shown, index, gifOrigin)
+    .map((url) => safeMediaUrl(url, gifOrigin)).filter(Boolean))];
+  const spoiler = hasMediaWarning(shown);
+  if (urls.length === 1 && !spoiler) return {url: urls[0]};
+  return {componentEmbed: serializePayload(mediagalleries(urls, spoiler, gifOrigin), null)};
 }
 
 function profilePostComponents(tweets, options) {
@@ -747,7 +759,8 @@ function fullPost(tweet, id, originalUrl, maxLength, mediaLimit, translationLeng
     repost && textDisplay(smallText(repost)),
     section(postHeader(shown, maxLength, postUrl(shown) ?? url), safeMediaUrl(profileImage(shown.user))),
     translationLength && textDisplay(postTranslationText(shown, postUrl(shown) ?? url, translationLength)),
-    mediaGallery(media.urls.slice(0, mediaLimit), undefined, spoiler, gifOrigin),
+    ...mediagalleries(media.urls.slice(0, mediaLimit), spoiler, gifOrigin),
+    media.urls.length > mediaLimit && textDisplay(smallText(linkedText("View all media", postUrl(shown) ?? url))),
     ...media.watch.map((video) => textDisplay(smallText(
       "This video is very long! While Discord can't embed it properly, you can still watch it " + linkedText("here", video),
     ))),
@@ -801,8 +814,14 @@ export function postComponentEmbed(tweet, id, originalUrl, color, conversation =
     );
   }
 
-  const replies = (conversation.replies ?? []).slice(0, 5);
-  const ancestors = (conversation.ancestors ?? []).slice(-(9 - replies.length));
+  const allreplies = conversation.replies ?? [];
+  const allancestors = conversation.ancestors ?? [];
+  const replies = allreplies.slice(0, 5);
+  const ancestors = allancestors.slice(-(9 - replies.length));
+  const threadmore = (previous, following) => (
+    previous.length < allancestors.length || following.length < allreplies.length ||
+    (conversation.showReplies && Number(shown.reply_count) > following.length)
+  ) && showMore(originalUrl);
   const cap = (text) => Math.min(Array.from(text).length, MAX_PAYLOAD_BYTES);
   const bodyLength = cap(displayedPostText(shown));
   const translationLength = shown.translation_only ? 0 : cap(displayedPostText({...shown, translation_only: true}));
@@ -819,13 +838,13 @@ export function postComponentEmbed(tweet, id, originalUrl, color, conversation =
     [320, 1, 36, false, "essential"], [260, 1, 32, false, "essential"], [200, 0, 30, false, "essential"],
   ]) {
     const compact = (item) => compactPost(item, {maxLength: contextLimit, thumbnail, metrics, requireBody: true});
-    const previous = ancestors.map(compact);
+    const previous = ancestors.map(compact).filter(Boolean);
     const following = replies.map(compact).filter(Boolean);
     const build = (length, translated = 0, translateNote = false) => serializePayload([
       ...previous, ...fullPost(tweet, id, originalUrl, length, unavailable ? Math.max(1, mediaLimit) : mediaLimit,
         translated, translateNote, gifOrigin, contextLimit * 2),
       ...(following.length ? [separator(), ...following] : []),
-      (previous.some(Boolean) || following.length) && showMore(originalUrl),
+      threadmore(previous, following),
     ], color, guest);
     const body = fitPayload(build, Math.min(bodyLength, maxLength), bodyLength);
     if (body) return fitTranslations(build, body);
@@ -840,7 +859,7 @@ export function postComponentEmbed(tweet, id, originalUrl, color, conversation =
     const build = (length, translated = 0, translateNote = false) => serializePayload([
       ...previous, ...fullPost(tweet, id, originalUrl, length, 1, translated, translateNote, gifOrigin, 70),
       ...(following.length ? [separator(), ...following] : []),
-      (previous.length || following.length) && showMore(originalUrl),
+      threadmore(previous, following),
     ], color, guest);
     const body = fitPayload(build, Math.min(bodyLength, 320), bodyLength);
     if (body) return fitTranslations(build, body);

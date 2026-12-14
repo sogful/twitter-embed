@@ -696,7 +696,10 @@ async function postPage(target, currentUrl, env) {
   const {id} = target;
   const tweet = await fetchTweet(id, env);
   if (target.mediaOnly) {
-    const componentEmbed = postMediaOnlyEmbed(tweet, target.mediaIndex, target.gifOrigin);
+    const {url, componentEmbed} = postMediaOnlyEmbed(tweet, target.mediaIndex, target.gifOrigin);
+    if (url) return new Response(null, {status: 302, headers: {
+      Location: url, "Cache-Control": "no-store", Vary: "User-Agent",
+    }});
     return componentEmbed ? htmlResponse(pageHtml({
       title: "Tweet media", description: "", currentUrl, originalUrl: xEquivalentUrl(new URL(currentUrl)),
       componentEmbed, guest: target.guest,

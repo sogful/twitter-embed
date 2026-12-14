@@ -607,7 +607,7 @@ export function tweetConversation(data, id, showReplies) {
     parent = tweet.in_reply_to_status_id_str;
   }
   const replies = showReplies
-    ? tweets.filter((tweet) => tweet.in_reply_to_status_id_str === id && tweet.id_str !== id).slice(0, 5)
+    ? tweets.filter((tweet) => tweet.in_reply_to_status_id_str === id && tweet.id_str !== id)
     : [];
   return {focal, ancestors, replies};
 }

@@ -47,31 +47,59 @@ test("post routes include status, legacy statuses, and home post_id links", () =
   assert.deepEqual(target("https://x.com/i/web/status/123"), { type: "post", id: "123" });
 });
 
-test("tweet media routes render just the gallery and can select beyond the gallery limit", async (context) => {
-  const mediaDetails = Array.from({length: 15}, (_, index) => ({
+test("tweet media routes split galleries and serve later entries as native media", async (context) => {
+  const mediaDetails = Array.from({length: 20}, (_, index) => ({
     type: "photo", media_url_https: `https://pbs.twimg.com/media/item${index + 1}.jpg`,
   }));
   mediaDetails[0] = {type: "video", media_url_https: "https://pbs.twimg.com/media/poster.jpg",
     video_info: {variants: [{content_type: "video/mp4", url: "https://video.twimg.com/first.mp4"}]}};
+  let sensitive = false;
   context.mock.method(globalThis, "fetch", async (input) => {
     assert.equal(new URL(input).hostname, "cdn.syndication.twimg.com");
-    return Response.json({id_str: "456", text: "Do not display me", mediaDetails,
+    return Response.json({id_str: "456", text: "Do not display me", mediaDetails, possibly_sensitive: sensitive,
       photos: mediaDetails.slice(1).map(({media_url_https}) => ({url: media_url_https}))});
   });
   const base = "https://x.com.coolsite.cv/alice/status/456";
-  for (const [path, count, image] of [
-    ["/photo", 10, "https://video.twimg.com/first.mp4"],
-    ["/video/1", 1, "https://video.twimg.com/first.mp4"],
-    ["/media/15", 1, "https://pbs.twimg.com/media/item15.jpg"],
+  const gallery = await handleRequest(discordRequest(base + "/photo"));
+  const {components} = getComponentEmbed(await gallery.text());
+  assert.deepEqual(components.map(({type, items}) => [type, items.length]), [[12, 9], [12, 1]]);
+  assert.equal(components[0].items[0].media.url, "https://video.twimg.com/first.mp4");
+  assert.equal(components[1].items[0].media.url, "https://pbs.twimg.com/media/item10.jpg");
+  for (const [path, image] of [
+    ["/video/1", "https://video.twimg.com/first.mp4"],
+    ["/media/15", "https://pbs.twimg.com/media/item15.jpg"],
+    ["/media/20", "https://pbs.twimg.com/media/item20.jpg"],
   ]) {
     const response = await handleRequest(discordRequest(base + path));
-    const {components} = getComponentEmbed(await response.text());
-    assert.equal(components.length, 1);
-    assert.equal(components[0].type, 12);
-    assert.equal(components[0].items.length, count);
-    assert.equal(components[0].items[0].media.url, image);
+    assert.equal(response.status, 302);
+    assert.equal(response.headers.get("location"), image);
   }
-  assert.equal((await handleRequest(discordRequest(base + "/media/16"))).status, 404);
+  assert.equal((await handleRequest(discordRequest(base + "/media/21"))).status, 404);
+  sensitive = true;
+  const response = await handleRequest(discordRequest(base + "/media/15"));
+  const [spoiler] = getComponentEmbed(await response.text()).components;
+  assert.deepEqual(spoiler.items, [{media: {url: "https://pbs.twimg.com/media/item15.jpg"}, spoiler: true}]);
+});
+
+test("full tweets split galleries and link to remaining attachments", () => {
+  const photos = Array.from({length: 20}, (_, index) => ({url: `https://pbs.twimg.com/media/item${index + 1}.jpg`}));
+  const tweet = {id_str: "123", text: "Photos", user: {screen_name: "alice"}, photos};
+  const url = "https://x.com/i/status/123";
+  const {component} = JSON.parse(postComponentEmbed(tweet, "123", url));
+  assert.deepEqual(component.components.filter(({type}) => type === 12).map(({items}) => items.length), [9, 1]);
+  assert.ok(component.components.some(({content}) => content?.includes(`[View all media](${url})`)));
+});
+
+test("tweet threads only add a footer when there are more entries", () => {
+  const tweet = {id_str: "123", text: "A short reply", user: {screen_name: "alice"}, reply_count: 0};
+  const ancestors = [{id_str: "122", text: "Parent tweet", user: {screen_name: "bob"}}];
+  const url = "https://x.com/i/status/123";
+  const footer = (post, conversation) => JSON.parse(postComponentEmbed(post, "123", url, null, conversation))
+    .component.components.some(({content}) => content === `-# [Show more](${url})`);
+  assert.equal(footer(tweet, {ancestors}), false);
+  assert.equal(footer({...tweet, reply_count: 1}, {ancestors, showReplies: true}), true);
+  const replies = Array.from({length: 6}, (_, index) => ({...ancestors[0], id_str: String(200 + index)}));
+  assert.equal(footer(tweet, {replies}), true);
 });
 
 test("documented post web intents resolve to their source post", () => {
@@ -688,7 +716,12 @@ test("space pages show a roster and tweets use the summary in place of the URL",
   const result = await specializedPreview({...route, originalUrl: url}, {readSpace: () => space});
   assert.match(result.required[0].content, /ENDED · 1:27:23\n## CloverIsJustice Space\n### Host/);
   assert.match(result.required[0].content, /### Speakers\n\*\*Speaker\*\*/);
-  assert.ok(result.footer[0].content.includes("[Show more](" + url + ")"));
+  assert.deepEqual(result.footer, []);
+  const speakers = Array.from({length: 6}, (_, index) => ({core: {name: `Speaker ${index}`, screen_name: `speaker${index}`}}));
+  const larger = await specializedPreview({...route, originalUrl: url}, {
+    readSpace: () => ({...space, participants: {speakers}}),
+  });
+  assert.ok(larger.footer[0].content.includes("[Show more](" + url + ")"));
   const tweet = {id_str: "123", text: url, user: {screen_name: "clover"}, space};
   const parts = JSON.parse(postComponentEmbed(tweet, "123", "https://x.com/i/status/123")).component.components;
   assert.doesNotMatch(parts[0].content, /spaces/);

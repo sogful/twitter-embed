@@ -14,7 +14,7 @@ a cloudflare worker that provides overly formatted (component v2) twitter embeds
 - tweets<br>
   <sup>
   /``user``/status/``id``, /``user``/statuses/``id``, /i/status/``id``, /i/web/status/``id``, /home?post_id=``id`` <br>
-  \+ /photo, /video or /media to show just attachments, or along with /1, /2, etc to only select that item in tweet's order <br>
+  \+ /photo, /video or /media to show just attachments (up to 10 per preview), or add /1, /2, etc to select one item in tweet order, including later entries <br>
   \+ /replies, /comments, ?replies, ?comments, or ?sort_replies=recency, likes, relevant/relevancy (all show up to 5 replies)<br>
   \+ lang code or name like /en, ?en, /spanish or ?spanish for twitter's google/grok translation<br>
   \+ /retweets, /reposts, /likes for other lists

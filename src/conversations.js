@@ -28,7 +28,7 @@ async function publicAncestors(tweet, known, readTweet) {
 export async function fetchConversation(target, tweet, env, readTweet) {
   if (!target.replies && !tweet.in_reply_to_status_id_str) return {};
   const sessions = loadSessions(env);
-  let conversation = {};
+  let conversation = {showReplies: Boolean(target.replies)};
   if (sessions.length && (!tweet.parent || target.replies)) {
     const rankingMode = {recency: "Recency", likes: "Likes", relevance: "Relevance"};
     const data = await graphql(sessions, "TweetDetail", {
@@ -41,7 +41,7 @@ export async function fetchConversation(target, tweet, env, readTweet) {
       withVoice: true,
       with_rux_injections: false,
     }).catch(() => null);
-    if (data) conversation = tweetConversation(data, target.id, Boolean(target.replies));
+    if (data) conversation = {...conversation, ...tweetConversation(data, target.id, conversation.showReplies)};
   }
   if ((conversation.ancestors?.length ?? 0) >= 2) return conversation;
   const focal = conversation.focal?.in_reply_to_status_id_str

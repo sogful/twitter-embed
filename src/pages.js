@@ -470,8 +470,7 @@ async function spacepreview(target, readSpace, readProfile) {
   }
   const speakers = (space.participants?.speakers ?? [])
     .map((person) => normalizeUser(person.user_results?.result ?? person))
-    .filter((person) => person?.screen_name && person.screen_name !== host?.screen_name)
-    .slice(0, 5);
+    .filter((person) => person?.screen_name && person.screen_name !== host?.screen_name);
   const {duration} = spaceSummary(space);
   const state = {Ended: "ENDED", TimedOut: "ENDED", Running: "LIVE", NotStarted: "SCHEDULED"}[space.state];
   const description = [state, duration].filter(Boolean).join(" · ");
@@ -479,9 +478,9 @@ async function spacepreview(target, readSpace, readProfile) {
     ...preview(title, description, null, [textDisplay([
       smallText(description), "## " + literalMarkdown(title),
       host && "### Host", host && spacePerson(host),
-      speakers.length && "### Speakers", ...speakers.map(spacePerson),
+      speakers.length && "### Speakers", ...speakers.slice(0, 5).map(spacePerson),
     ].filter(Boolean).join("\n"))]),
-    footer: speakers.length && target.originalUrl
+    footer: speakers.length > 5 && target.originalUrl
       ? [showMore(target.originalUrl)] : [],
   };
 }
