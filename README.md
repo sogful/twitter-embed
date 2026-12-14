@@ -50,6 +50,8 @@ it's relatively easy, add an object with auth_token and ct0 for each twitter ses
 <br>
 
 for username history on /about, in ``.env`` set MEMORY_LOL_TOKEN to your [memory.lol](https://memory.lol/) google_token cookie <br>
+
+for GIF conversion, run `python scripts/gif.py` on a host with FFmpeg installed. serve it behind an HTTPS reverse proxy and set `GIF_CONVERTER_ORIGIN` to that public origin in the worker's environment. twitter GIFs use their original MP4 when the converter is disabled.
 <sup>and the same as a worker secret in prod</sup>
 <br>
 to deploy:

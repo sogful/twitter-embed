@@ -306,7 +306,7 @@ function communityabout(community) {
   ].filter(Boolean).join("\n");
 }
 
-async function communitypreview({id, tab}, readQuery) {
+async function communitypreview({id, tab, gifOrigin}, readQuery) {
   const join = `https://x.com/i/communities/${id}/join`;
   const query = {
     members: "communityMembersQuery",
@@ -341,7 +341,7 @@ async function communitypreview({id, tab}, readQuery) {
   const heading = pageheading(2, title, [description, members && "-# " + members].filter(Boolean).join("\n"), titleAction("Join", join));
   if (tab === "media") {
     const tweets = await mediaTimelineTweets([[query, body]], readQuery, {...params, count: 20});
-    const gallery = timelineMediaGallery(tweets);
+    const gallery = timelineMediaGallery(tweets, undefined, gifOrigin);
     const unavailable = !body && textDisplay(smallText("Couldn't load media from twitter."));
     return preview(title, description, image, [heading, gallery ?? unavailable]);
   }

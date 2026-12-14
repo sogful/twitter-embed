@@ -1056,18 +1056,20 @@ test("large twitter videos select a smaller rendition or show a poster with a wa
   assert.match(JSON.stringify(oversized), /\[Watch full video on twitter\]\(https:\/\/x.com\/i\/status\/123\)/);
 });
 
-test("native twitter GIFs use a looping GIF without altering ordinary videos", () => {
+test("twitter GIFs use the configured converter and keep the native source when disabled", () => {
   const url = "https://video.twimg.com/tweet_video/sample.gif.mp4";
   const clip = "https://video.twimg.com/tweet_video/Example_1.mp4";
-  const render = (media, video) => JSON.parse(postComponentEmbed({
+  const origin = "https://media.example.com";
+  const render = (media, video, converter = origin) => JSON.parse(postComponentEmbed({
     id_str: "123", user: {screen_name: "alice"}, text: "Example", mediaDetails: media, video,
-  }, "123", "https://x.com/i/status/123")).component.components.find(({type}) => type === 12)
+  }, "123", "https://x.com/i/status/123", null, {}, false, converter)).component.components.find(({type}) => type === 12)
     .items.map((item) => item.media.url);
   const variant = {content_type: "video/mp4", url: clip};
   assert.deepEqual(render([{type: "animated_gif", video_info: {variants: [variant]}}], {variants: [variant]}),
-    ["https://gif.fxtwitter.com/tweet_video/Example_1.gif"]);
+    [origin + "/gif/Example_1.gif"]);
   assert.deepEqual(render([], {contentType: "gif", variants: [{type: "video/mp4", src: clip}]}),
-    ["https://gif.fxtwitter.com/tweet_video/Example_1.gif"]);
+    [origin + "/gif/Example_1.gif"]);
+  assert.deepEqual(render([], {contentType: "gif", variants: [variant]}, null), [clip]);
   assert.deepEqual(render([{type: "video", video_info: {variants: [variant]}}]), [clip]);
   assert.deepEqual(render([{type: "animated_gif", video_info: {variants: [{...variant, url}]}}]), [url]);
   const native = {content_type: "image/gif", url: "https://pbs.twimg.com/media/Example_1.gif"};

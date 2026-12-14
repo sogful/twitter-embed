@@ -783,7 +783,7 @@ async function postPage(target, currentUrl, env) {
   const title = `${displayName} on twitter`;
   const description = postDescription(enrichedTweet) || title;
   const originalUrl = postOriginalUrl(tweet, id);
-  const render = () => postComponentEmbed(enrichedTweet, id, originalUrl, null, conversation, target.guest);
+  const render = () => postComponentEmbed(enrichedTweet, id, originalUrl, null, conversation, target.guest, target.gifOrigin);
   let componentEmbed = render();
   if (!target.language && !shown.translation) {
     shown.translation = await defaultPostTranslation(shown, id, loadSessions(env), componentEmbed);
@@ -940,6 +940,11 @@ export async function handleRequest(request, env = {}) {
         "X-Content-Type-Options": "nosniff",
       },
     });
+  }
+
+  const converter = URL.parse(env.GIF_CONVERTER_ORIGIN?.trim() ?? "");
+  if (converter?.protocol === "https:" && !converter.username && !converter.password) {
+    target.gifOrigin = converter.origin;
   }
 
   try {

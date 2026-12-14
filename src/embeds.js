@@ -42,12 +42,12 @@ function safeLink(url) {
   }
 }
 
-function safeMediaUrl(value) {
+function safeMediaUrl(value, gifOrigin) {
   const url = safeLink(value);
   if (!url) return null;
   const parsed = new URL(url);
-  const fastgif = parsed.origin === "https://gif.fxtwitter.com" && /^\/tweet_video\/[a-z\d_-]+\.gif$/i.test(parsed.pathname);
-  return fastgif || ["pbs.twimg.com", "video.twimg.com"].includes(parsed.hostname) ? url : null;
+  const converted = gifOrigin && parsed.origin === gifOrigin && /^\/gif\/[\w-]{1,80}\.gif$/.test(parsed.pathname);
+  return converted || ["pbs.twimg.com", "video.twimg.com"].includes(parsed.hostname) ? url : null;
 }
 
 function safeSpotlightMediaUrl(value) {
@@ -90,8 +90,8 @@ export function section(content, imageUrl, imageDescription, spoiler = false) {
   return component;
 }
 
-export function mediaGallery(urls, description, spoiler = false) {
-  const items = [...new Set(urls.map(safeMediaUrl).filter(Boolean))]
+export function mediaGallery(urls, description, spoiler = false, gifOrigin) {
+  const items = [...new Set(urls.map((url) => safeMediaUrl(url, gifOrigin)).filter(Boolean))]
     .slice(0, MAX_MEDIA_ITEMS)
     .map((url) => ({media: {url}, ...(description ? {description} : {}), ...(spoiler ? {spoiler} : {})}));
   return items.length ? { type: 12, items } : null;
@@ -148,12 +148,13 @@ function pickMp4(variants, duration, compact) {
   return {mp4: preferred ?? estimated.filter(fits).at(-1) ?? videos.find(({bitrate}) => !bitrate)};
 }
 
-function animationUrl(url) {
-  const source = typeof url === "string" && url.match(/^https:\/\/video\.twimg\.com\/tweet_video\/([a-z\d_-]+)\.mp4(?:\?[^#]*)?$/i);
-  return source ? "https://gif.fxtwitter.com/tweet_video/" + source[1] + ".gif" : url;
+function animationUrl(url, gifOrigin) {
+  const source = gifOrigin && typeof url === "string" &&
+    url.match(/^https:\/\/video\.twimg\.com\/tweet_video\/([\w-]{1,80})\.mp4(?:\?[^#]*)?$/);
+  return source ? gifOrigin + "/gif/" + source[1] + ".gif" : url;
 }
 
-function playableMedia(variants, poster, duration, compactVideo, gif) {
+function playableMedia(variants, poster, duration, compactVideo, gif, gifOrigin) {
   if (gif) {
     const native = variants.find((variant) => (variant.content_type ?? variant.type) === "image/gif");
     const image = native?.url ?? native?.src ?? (/\.gif(?:\?|$)/i.test(poster ?? "") ? poster : null);
@@ -161,10 +162,10 @@ function playableMedia(variants, poster, duration, compactVideo, gif) {
   }
   const {mp4, oversized} = pickMp4(variants, duration, compactVideo);
   const url = mp4?.url ?? mp4?.src ?? poster;
-  return {url: gif ? animationUrl(url) : url, oversized};
+  return {url: gif ? animationUrl(url, gifOrigin) : url, oversized};
 }
 
-function postMedia(tweet, card = [], {includeFallback = true, compactVideo = false} = {}) {
+function postMedia(tweet, card = [], {includeFallback = true, compactVideo = false, gifOrigin} = {}) {
   const details = postMediaDetails(tweet);
   const removed = new Map(details.filter((media) => media.media_url_https && dmcaPlaceholder(media))
     .map((media) => [media.media_url_https, dmcaPlaceholder(media)]));
@@ -182,7 +183,7 @@ function postMedia(tweet, card = [], {includeFallback = true, compactVideo = fal
     }
     if (media.type === "video" || media.type === "animated_gif") {
       addPlayable(playableMedia(media.video_info?.variants ?? [], media.media_url_https,
-        media.video_info?.duration_millis, compactVideo, media.type === "animated_gif"));
+        media.video_info?.duration_millis, compactVideo, media.type === "animated_gif", gifOrigin));
     } else if (media.media_url_https) {
       urls.push(media.media_url_https);
     }
@@ -192,13 +193,14 @@ function postMedia(tweet, card = [], {includeFallback = true, compactVideo = fal
   const video = details.find((media) => media.type === "video" || media.type === "animated_gif");
   const summary = tweet?.video?.variants ?? [];
   const detailed = video?.video_info?.variants ?? [];
-  const shared = detailed.some(({url}) => url && summary.some((variant) => (variant.url ?? variant.src) === url));
+  const sources = new Set(detailed.map(({url, src}) => (url ?? src)?.split("?")[0]).filter(Boolean));
+  const shared = summary.some(({url, src}) => sources.has((url ?? src)?.split("?")[0]));
   const removedVideo = removed.get(videoPoster) ?? dmcaPlaceholder(video);
   const gif = video?.type === "animated_gif" || tweet?.video?.contentType === "gif";
   if (removedVideo) urls.push(removedVideo);
   else if (!shared && !oversized) {
     addPlayable(playableMedia(summary, videoPoster,
-      video?.video_info?.duration_millis ?? tweet?.video?.durationMs, compactVideo, gif));
+      video?.video_info?.duration_millis ?? tweet?.video?.durationMs, compactVideo, gif, gifOrigin));
   }
 
   if (!urls.length && includeFallback) {
@@ -207,7 +209,7 @@ function postMedia(tweet, card = [], {includeFallback = true, compactVideo = fal
   }
   const artwork = card.flatMap((component) => component.items ?? [])
     .map(({media}) => new URL(media.url)).map(({origin, pathname}) => origin + pathname);
-  const unique = [...new Set(urls.map(safeMediaUrl).filter(Boolean))].filter((url) => {
+  const unique = [...new Set(urls.map((url) => safeMediaUrl(url, gifOrigin)).filter(Boolean))].filter((url) => {
     const {origin, pathname} = new URL(url);
     return !artwork.includes(origin + pathname);
   }).slice(0, MAX_MEDIA_ITEMS);
@@ -366,10 +368,10 @@ function profileHeader(user, target) {
   return lines.join("\n");
 }
 
-export function timelineMediaGallery(tweets, limit = timelineMediaLimit) {
+export function timelineMediaGallery(tweets, limit = timelineMediaLimit, gifOrigin) {
   const items = new Map();
   for (const tweet of tweets) {
-    for (const url of postMedia(tweet, [], {includeFallback: false, compactVideo: true}).urls) {
+    for (const url of postMedia(tweet, [], {includeFallback: false, compactVideo: true, gifOrigin}).urls) {
       const item = items.get(url) ?? {media: {url}};
       if (hasMediaWarning(tweet)) item.spoiler = true;
       items.set(url, item);
@@ -413,7 +415,7 @@ export function profileComponentEmbed(profile, target, color) {
   };
   const biolength = Array.from(bio).length;
   if (target.tab === "media") {
-    const gallery = timelineMediaGallery(posts);
+    const gallery = timelineMediaGallery(posts, undefined, target.gifOrigin);
     while (gallery?.items.length) {
       const fitted = fitPayload((length) => render(gallery, length), 0, biolength);
       if (fitted) return fitted.payload;
@@ -790,7 +792,7 @@ function postDetails(tweet, url) {
   ].filter(Boolean);
 }
 
-function fullPost(tweet, id, originalUrl, maxLength, mediaLimit, translationLength = 0, translateNote = false) {
+function fullPost(tweet, id, originalUrl, maxLength, mediaLimit, translationLength = 0, translateNote = false, gifOrigin) {
   const shown = displayedTweet(tweet);
   const url = postUrl(tweet, id) ?? safeLink(originalUrl);
   const repost = repostText(tweet);
@@ -799,12 +801,12 @@ function fullPost(tweet, id, originalUrl, maxLength, mediaLimit, translationLeng
   }
   const spoiler = hasMediaWarning(shown);
   const card = shown.article?.title ? articleComponents(shown.article, postUrl(shown) ?? url, spoiler) : linkCard(shown);
-  const media = postMedia(shown, card);
+  const media = postMedia(shown, card, {gifOrigin});
   return [
     repost && textDisplay(smallText(repost)),
     section(postHeader(shown, maxLength, postUrl(shown) ?? url), safeMediaUrl(profileImage(shown.user))),
     translationLength && textDisplay(postTranslationText(shown, postUrl(shown) ?? url, translationLength)),
-    mediaGallery(media.urls.slice(0, mediaLimit), undefined, spoiler),
+    mediaGallery(media.urls.slice(0, mediaLimit), undefined, spoiler, gifOrigin),
     media.oversized && textDisplay(smallText(linkedText("Watch full video on twitter", postUrl(shown) ?? url))),
     postMediaUnavailable(shown) && textDisplay(archiveText("media", postUrl(shown) ?? url)),
     postMediaTags(shown),
@@ -833,7 +835,7 @@ function fitPayload(build, start, end) {
   return {length, payload};
 }
 
-export function postComponentEmbed(tweet, id, originalUrl, color, conversation = {}, guest = false) {
+export function postComponentEmbed(tweet, id, originalUrl, color, conversation = {}, guest = false, gifOrigin) {
   if (!tweet) return createPayload([textDisplay("This tweet is unavailable on twitter.")], [], color);
   if (tweet.__typename === "TweetTombstone") return createPayload(postTombstone(tweet, originalUrl), [], color, originalUrl, guest);
   const shown = displayedTweet(tweet);
@@ -870,7 +872,7 @@ export function postComponentEmbed(tweet, id, originalUrl, color, conversation =
     const following = replies.map(compact).filter(Boolean);
     const build = (length, translated = 0, translateNote = false) => serializePayload([
       ...previous, ...fullPost(tweet, id, originalUrl, length, unavailable ? Math.max(1, mediaLimit) : mediaLimit,
-        translated, translateNote),
+        translated, translateNote, gifOrigin),
       ...(following.length ? [separator(), ...following] : []),
     ], color, guest);
     const body = fitPayload(build, Math.min(bodyLength, maxLength), bodyLength);
@@ -884,7 +886,7 @@ export function postComponentEmbed(tweet, id, originalUrl, color, conversation =
     if (previous.length) previous.shift();
     else following.pop();
     const build = (length, translated = 0, translateNote = false) => serializePayload([
-      ...previous, ...fullPost(tweet, id, originalUrl, length, 1, translated, translateNote),
+      ...previous, ...fullPost(tweet, id, originalUrl, length, 1, translated, translateNote, gifOrigin),
       ...(following.length ? [separator(), ...following] : []),
     ], color, guest);
     const body = fitPayload(build, Math.min(bodyLength, 320), bodyLength);
