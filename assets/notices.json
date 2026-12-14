@@ -43,15 +43,9 @@
     "text": "This tweet is unavailable due to a copyright claim.",
     "url": "https://help.x.com/rules-and-policies/copyright-policy"
   },
-  "sign-in-required": {
-    "kind": "sign-in-required",
-    "text": "Sign in on twitter to view this sensitive tweet.",
-    "url": "https://help.x.com/rules-and-policies/media-settings"
-  },
   "age-restricted": {
     "kind": "age-restricted",
-    "text": "Twitter restricts this tweet to viewers who are 18 or older and have a birth date on their profile.",
-    "url": "https://help.x.com/rules-and-policies/notices-on-x"
+    "text": "Content warning: This tweet's media is marked as sensitive by Twitter or the author."
   },
   "subscriber-only": {
     "kind": "subscriber-only",
@@ -67,11 +61,6 @@
     "kind": "misleading-information",
     "text": "Twitter labeled this tweet as containing disputed or misleading information.",
     "url": "https://help.x.com/rules-and-policies/notices-on-x"
-  },
-  "made-with-ai": {
-    "kind": "made-with-ai",
-    "text": "Twitter labeled this media as made with AI.",
-    "url": "https://help.x.com/rules-and-policies/media-literacy-plan"
   },
   "unavailable": {
     "kind": "unavailable",

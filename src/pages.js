@@ -12,6 +12,7 @@ import {
   postDetails,
   section,
   separator,
+  showMore,
   smallText,
   textDisplay,
   timelineMediaGallery,
@@ -20,6 +21,7 @@ import {
 import {EMOJI, emspace, cleanLocation, formatCount, formatDate, formatTextWithEntities, hasMediaWarning, linkedText, literalMarkdown, userBadges} from "./format.js";
 import {mergeArticle, normalizeAbout, normalizeArticle, normalizeSpotlights, normalizeUser, timelineTweets} from "./normalize.js";
 import {fillPostCounts} from "./postfallback.js";
+import {spaceSummary} from "./spaces.js";
 import {profileImage} from "./profile.js";
 import {mediaTimelineTweets} from "./timelines.js";
 
@@ -241,7 +243,7 @@ function userentries(data, limit = 10) {
   return users;
 }
 
-function listusers(title, users, {join, admin, moderators = new Set(), showbio = false} = {}) {
+function listusers(title, users, {join, admin, moderators = new Set(), showbio = false, originalUrl} = {}) {
   const entries = users.map(({user, role}) => {
     const username = user.screen_name;
     const name = markdownLabel(value(user.name) || "@" + username);
@@ -255,9 +257,9 @@ function listusers(title, users, {join, admin, moderators = new Set(), showbio =
     const details = limitedText(bio, 75, "https://x.com/" + username);
     return showbio && rawbio ? `${identity}\n${smallText(details)}` : identity;
   });
-  return preview(title, entries.length ? entries.join("\n") : "No users to display.", null, [
+  return {...preview(title, entries.length ? entries.join("\n") : "No users to display.", null, [
     textDisplay([`### ${title}${titleAction("Join Community", join)}`, ...entries].join("\n")),
-  ]);
+  ]), footer: entries.length ? [showMore(originalUrl)] : []};
 }
 
 /*//////////////////////////////////////////////////////////////////////*/
@@ -309,7 +311,7 @@ function communityabout(community) {
   ].filter(Boolean).join("\n");
 }
 
-async function communitypreview({id, tab, gifOrigin}, readQuery) {
+async function communitypreview({id, tab, gifOrigin, originalUrl}, readQuery) {
   const join = `https://x.com/i/communities/${id}/join`;
   const query = {
     members: "communityMembersQuery",
@@ -333,7 +335,7 @@ async function communitypreview({id, tab, gifOrigin}, readQuery) {
     const admin = normalizeUser(community?.admin_results?.result ?? community?.creator_results?.result)?.screen_name;
     const moderators = new Set(userentries(moderatorData ?? (tab === "moderators" ? body : null), 30)
       .map(({user}) => user.screen_name.toLowerCase()));
-    return listusers(title, userentries(body), {join, admin, moderators});
+    return listusers(title, userentries(body), {join, admin, moderators, originalUrl});
   }
 
   const title = value(community?.name ?? community?.core?.name);
@@ -346,7 +348,8 @@ async function communitypreview({id, tab, gifOrigin}, readQuery) {
     const tweets = await mediaTimelineTweets([[query, body]], readQuery, {...params, count: 20});
     const gallery = timelineMediaGallery(tweets, undefined, gifOrigin);
     const unavailable = !body && textDisplay(smallText("Couldn't load media from twitter."));
-    return preview(title, description, image, [heading, gallery ?? unavailable]);
+    return {...preview(title, description, image, [heading, gallery ?? unavailable]),
+      footer: gallery ? [showMore(originalUrl)] : []};
   }
 
   const required = [image && mediaGallery([image]), heading];
@@ -364,12 +367,13 @@ async function communitypreview({id, tab, gifOrigin}, readQuery) {
     heading: tweet.pinned || pinned.has(String(tweet.id_str))
       ? `${EMOJI.pinned} Pinned by Community mods` : undefined,
   })).filter(Boolean);
-  return preview(title, description, image, required, posts.map((post) => [separator(), post]));
+  return {...preview(title, description, image, required, posts.map((post) => [separator(), post])),
+    footer: posts.length ? [showMore(originalUrl)] : []};
 }
 
 /*//////////////////////////////////////////////////////////////////////*/
 
-async function twitterlist({id, slug, username, tab}, readQuery) {
+async function twitterlist({id, slug, username, tab, originalUrl}, readQuery) {
   const data = id
     ? await readQuery("ListByIdQuery", {listId: id})
     : await readQuery("listSlugRedirectQuery", {screenName: username, slug});
@@ -382,7 +386,7 @@ async function twitterlist({id, slug, username, tab}, readQuery) {
   if (tab === "members" || tab === "subscribers" || tab === "followers") {
     const members = tab === "members";
     const body = await readQuery(members ? "listMembersQuery" : "listSubscribersQuery", {listId, count: 10});
-    return body ? listusers(members ? "Members" : "Followers", userentries(body)) : null;
+    return body ? listusers(members ? "Members" : "Followers", userentries(body), {originalUrl}) : null;
   }
   const posts = timelineTweets(await readQuery("ListTimeline", {listId, count: 5})).slice(0, 5);
   await fillCommunityNames(posts, readQuery);
@@ -399,10 +403,11 @@ async function twitterlist({id, slug, username, tab}, readQuery) {
     pageheading(3, title, [description, ownername, counts && "-# " + counts].filter(Boolean).join("\n")),
   ];
   const recent = posts.map((tweet) => compactPost(tweet, {metrics: false, requireBody: true})).filter(Boolean);
-  return preview(title, description, image, required, recent.length ? [[separator(), recent[0]], ...recent.slice(1)] : []);
+  return {...preview(title, description, image, required, recent.length ? [[separator(), recent[0]], ...recent.slice(1)] : []),
+    footer: recent.length ? [showMore(originalUrl)] : []};
 }
 
-async function userlist({tab, id, username}, readQuery) {
+async function userlist({tab, id, username, originalUrl}, readQuery) {
   const spec = usertabs[tab];
   if (!spec) return null;
   const [title, query, isprofile] = spec;
@@ -412,7 +417,7 @@ async function userlist({tab, id, username}, readQuery) {
     isprofile ? readQuery("UserByScreenName", {screen_name: username, withSafetyModeUserFields: true}) : null,
   ]);
   if (isprofile && normalizeUser(userresult(account))?.protected) return null;
-  return data ? listusers(title, userentries(data), {showbio: isprofile}) : null;
+  return data ? listusers(title, userentries(data), {showbio: isprofile, originalUrl}) : null;
 }
 
 /*//////////////////////////////////////////////////////////////////////*/
@@ -445,35 +450,40 @@ async function articlepreview(target, readQuery, readTweet, readArticle) {
   };
 }
 
-function spacetime(value) {
-  if (value == null || value === "") return NaN;
-  return /^\d+$/.test(String(value)) ? Number(value) : Date.parse(value);
+function spacePerson(user) {
+  const handle = user.screen_name;
+  const label = {parody: "Parody account", commentary: "Commentary account", fan: "Fan account"}[user.account_label];
+  return [
+    `**${literalMarkdown(user.name || "@" + handle)}**`,
+    handle && smallText(linkedText("@" + handle, "https://x.com/" + handle)),
+    label && smallText(EMOJI.parody + " " + label),
+  ].filter(Boolean).join("\n");
 }
 
-async function spacepreview(target, readSpace) {
+async function spacepreview(target, readSpace, readProfile) {
   const space = await readSpace(target.id);
   if (!space?.title || space.disallow_join || space.is_employee_only) return null;
   const title = value(space.title);
   const host = normalizeUser(space.creator_results?.result);
-  const start = spacetime(space.started_at ?? space.start ?? space.scheduled_start);
-  const end = spacetime(space.ended_at);
-  const duration = Math.floor((end - start) / 1000);
-  const hours = Math.floor(duration / 3600);
-  const minutes = Math.floor(duration / 60) % 60;
-  const seconds = String(duration % 60).padStart(2, "0");
-  const clock = duration >= 0
-    ? hours ? `${hours}:${String(minutes).padStart(2, "0")}:${seconds}` : `${minutes}:${seconds}`
-    : space.state === "Running" ? "Live" : "";
-  const count = space.total_live_listeners ?? space.participant_count;
-  const listeners = count != null && Number.isSafeInteger(Number(count))
-    ? new Intl.NumberFormat("en").format(count) + " tuned in" : "";
-  const date = formatDate(start, {month: "short", day: "numeric"});
-  const description = [listeners, date, clock].filter(Boolean).join(" · ");
-  return preview(title, description, null, [textDisplay([
-    host?.name && smallText(`**${markdownLabel(host.name)}**`),
-    `**${markdownLabel(title)}**`,
-    description,
-  ].filter(Boolean).join("\n"))]);
+  if (host?.screen_name && !host.account_label && readProfile) {
+    host.account_label = (await readProfile(host.screen_name))?.account_label;
+  }
+  const speakers = (space.participants?.speakers ?? [])
+    .map((person) => normalizeUser(person.user_results?.result ?? person))
+    .filter((person) => person?.screen_name && person.screen_name !== host?.screen_name)
+    .slice(0, 5);
+  const {duration} = spaceSummary(space);
+  const state = {Ended: "ENDED", TimedOut: "ENDED", Running: "LIVE", NotStarted: "SCHEDULED"}[space.state];
+  const description = [state, duration].filter(Boolean).join(" · ");
+  return {
+    ...preview(title, description, null, [textDisplay([
+      smallText(description), "## " + literalMarkdown(title),
+      host && "### Host", host && spacePerson(host),
+      speakers.length && "### Speakers", ...speakers.map(spacePerson),
+    ].filter(Boolean).join("\n"))]),
+    footer: speakers.length && target.originalUrl
+      ? [showMore(target.originalUrl)] : [],
+  };
 }
 
 export async function specializedPreview(target, {readQuery, readTweet, readArticle, readSpace, pageMetadata, readHistory, readProfile, readContact}) {
@@ -481,7 +491,7 @@ export async function specializedPreview(target, {readQuery, readTweet, readArti
     case "article":
       return articlepreview(target, readQuery, readTweet, readArticle);
     case "space":
-      return spacepreview(target, readSpace);
+      return spacepreview(target, readSpace, readProfile);
     case "conferences":
     case "branded-likes":
       return flaggedpage(target.type);

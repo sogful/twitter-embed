@@ -27,6 +27,7 @@ import {
   profileImage,
 } from "./profile.js";
 import {guestLink} from "./routes.js";
+import {spaceSummary} from "./spaces.js";
 import {gifPathPrefix, gifSource} from "./gifroutes.js";
 
 const MAX_PAYLOAD_BYTES = 3_000;
@@ -421,9 +422,10 @@ export function profileComponentEmbed(profile, target, color) {
   }
   const posts = profile?.tweets ?? [];
   const account = accountUrl(user, target);
+  const more = posts.length && showMore(account + ({media: "/media", replies: "/with_replies"}[target.tab] ?? ""));
   const render = (media, length) => {
     required[headerIndex] = header(length ? limitedText(bio, length, account) : "");
-    return serializePayload([...required, media], color, target.guest);
+    return serializePayload([...required, media, more], color, target.guest);
   };
   const biolength = Array.from(bio).length;
   if (target.tab === "media") {
@@ -436,7 +438,7 @@ export function profileComponentEmbed(profile, target, color) {
   }
   if (target.tab === "media" || !serializePayload(required, color, target.guest)) {
     return fitPayload((length) => render(null, length), 0, biolength)?.payload ??
-      createPayload(required, [], color, account, target.guest);
+      createPayload(required, [], color, account, target.guest, [more]);
   }
   let thread = [];
   for (const options of [
@@ -445,10 +447,10 @@ export function profileComponentEmbed(profile, target, color) {
   ]) {
     const previews = profilePostComponents(posts, options);
     thread = previews.length ? [[separator(), previews[0]], ...previews.slice(1)] : [];
-    const payload = serializePayload([...required, ...thread], color, target.guest);
+    const payload = serializePayload([...required, ...thread, more], color, target.guest);
     if (payload) return payload;
   }
-  return createPayload(required, thread, color, account, target.guest);
+  return createPayload(required, thread, color, account, target.guest, [more]);
 }
 
 /*//////////////////////////////////////////////////////////////////////*/
@@ -485,6 +487,10 @@ function postTimestamp(tweet, url, timeFirst = false) {
 
 export function smallText(value) {
   return value ? limitNewlines(value).split("\n").map((line) => line.trim() ? `-# ${line}` : "").join("\n") : "";
+}
+
+export function showMore(url) {
+  return url ? textDisplay(smallText(linkedText("Show more", url))) : null;
 }
 
 export function titleAction(label, url) {
@@ -533,8 +539,18 @@ function postNotice(tweet) {
   const {kind, text, url} = tweet?.notice ?? {};
   const message = text || (tweet?.__typename === "TweetTombstone" ? "This tweet is unavailable." : "");
   if (!message) return null;
-  const notice = smallText(`\\[${literalMarkdown(message)}${url ? " " + linkedText("Learn more", url) : ""}\\]`);
+  if (kind === "age-restricted") {
+    return textDisplay(smallText(EMOJI.info + " (" + literalMarkdown(message) + ")"));
+  }
+  const notice = smallText(`(${literalMarkdown(message)}${url ? " " + linkedText("Learn more", url) : ""})`);
   return textDisplay(kind === "visibility-limited" ? `**${EMOJI.info} Visibility Limited**\n${notice}` : notice);
+}
+
+function postDisclosures(tweet) {
+  return [
+    tweet.labels?.ai_generated && smallText(EMOJI.ai + " Made with AI"),
+    tweet.labels?.paid_partnership && smallText(EMOJI.paid + " Paid partnership"),
+  ].filter(Boolean).join("\n");
 }
 
 function repostText(tweet) {
@@ -677,6 +693,7 @@ export function compactPost(tweet, {
     ...(handle && handle.toLowerCase() === omitAccountLabelsFor?.toLowerCase() ? [] : accountLabels(shown?.user)),
     postNotice(shown)?.content,
     subtext ? smallText(body) : body,
+    postDisclosures(shown),
     mediaLinks ? compactMedia(shown) : "",
     postMediaUnavailable(shown) ? archiveText("media", postUrl(shown)) : "",
     metrics ? smallText(postMetrics(shown, true, metrics)) : "",
@@ -712,6 +729,16 @@ function postMediaTags(tweet) {
 }
 
 function linkCard(tweet, limit = 280) {
+  if (tweet.space?.id) {
+    const space = tweet.space;
+    const host = space.creator_results?.result?.core?.name;
+    const title = linkedText(space.title, "https://x.com/i/spaces/" + space.id);
+    return [textDisplay([
+      host && smallText(`**${literalMarkdown(host)}**`),
+      `**${title}**`,
+      spaceSummary(space).details,
+    ].filter(Boolean).join("\n"))];
+  }
   const card = tweet?.card_details;
   if (!card?.title) return [];
   const url = safeLink(tweet.resolved_links?.[card.destination] ?? card.destination);
@@ -789,6 +816,7 @@ function postHeader(tweet, maxLength, originalUrl) {
     ...accountLabels(tweet.user),
     postNotice(tweet)?.content,
     postBody(tweet, maxLength, originalUrl),
+    postDisclosures(tweet),
     stock?.symbol
       ? smallText([
           stock.name ? `**${markdownLabel(stock.name)}**` : "",
@@ -800,8 +828,6 @@ function postHeader(tweet, maxLength, originalUrl) {
       return smallText(`• ${markdownLabel(choice.label)}${count && choice.count > 0 ? ` · ${count}` : ""}`);
     }),
     tweet.isEdited || (tweet.edit_control?.edit_tweet_ids?.length ?? 0) > 1 ? `-# ${EMOJI.edit} Edited` : "",
-    tweet.labels?.ai_generated ? "-# Made with AI" : "",
-    tweet.labels?.paid_partnership ? "-# Paid partnership" : "",
   ].filter(Boolean).join("\n");
 }
 
@@ -918,6 +944,7 @@ export function postComponentEmbed(tweet, id, originalUrl, color, conversation =
       ...previous, ...fullPost(tweet, id, originalUrl, length, unavailable ? Math.max(1, mediaLimit) : mediaLimit,
         translated, translateNote, gifOrigin, contextLimit * 2),
       ...(following.length ? [separator(), ...following] : []),
+      (previous.some(Boolean) || following.length) && showMore(originalUrl),
     ], color, guest);
     const body = fitPayload(build, Math.min(bodyLength, maxLength), bodyLength);
     if (body) return fitTranslations(build, body);
@@ -932,6 +959,7 @@ export function postComponentEmbed(tweet, id, originalUrl, color, conversation =
     const build = (length, translated = 0, translateNote = false) => serializePayload([
       ...previous, ...fullPost(tweet, id, originalUrl, length, 1, translated, translateNote, gifOrigin, 70),
       ...(following.length ? [separator(), ...following] : []),
+      (previous.length || following.length) && showMore(originalUrl),
     ], color, guest);
     const body = fitPayload(build, Math.min(bodyLength, 320), bodyLength);
     if (body) return fitTranslations(build, body);

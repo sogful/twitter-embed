@@ -137,7 +137,7 @@ test("explicit tombstones distinguish account, region, age, and subscription res
     assert.equal(result.notice.kind, kind);
     assert.equal(result.full_text, undefined);
   }
-  for (const [reason, kind] of [["NsfwLoggedOut", "sign-in-required"], ["NsfwViewerHasNoStatedAge", "age-restricted"]]) {
+  for (const [reason, kind] of [["NsfwLoggedOut", "age-restricted"], ["NsfwViewerHasNoStatedAge", "age-restricted"]]) {
     assert.equal(normalizeTweet({__typename: "TweetUnavailable", reason}, "123").notice.kind, kind);
   }
 });
@@ -146,14 +146,15 @@ test("soft interventions preserve informational labels on visible tweets", () =>
   for (const [text, kind] of [
     ["Manipulated media", "manipulated-media"],
     ["This post contains misleading information", "misleading-information"],
-    ["Made with AI", "made-with-ai"],
+    ["Made with AI", null],
   ]) {
     const result = normalizeTweet({
       __typename: "TweetWithVisibilityResults",
       tweet: {rest_id: "123", legacy: {full_text: "Visible body"}},
       softInterventionPivot: {text: {text}},
     });
-    assert.equal(result.notice.kind, kind);
+    assert.equal(result.notice?.kind ?? null, kind);
+    if (!kind) assert.equal(result.labels.ai_generated, true);
     assert.equal(result.full_text, "Visible body");
   }
 });

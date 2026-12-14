@@ -433,7 +433,7 @@ test("warning-marked media is spoilered and a quote uses just one side thumbnail
   assert.equal(thumbnail.spoiler, true);
 });
 
-test("visibility limitation and author deletion render distinct bracketed notices", () => {
+test("visibility limitation and author deletion render distinct parenthesized notices", () => {
   const tweet = normalizeTweet({
     __typename: "TweetWithVisibilityResults",
     tweet: {rest_id: "123", legacy: {full_text: "Post text"}},
@@ -446,12 +446,25 @@ test("visibility limitation and author deletion render distinct bracketed notice
   const {component} = JSON.parse(postComponentEmbed(tweet, "123", url));
   assert.match(component.components[0].content, /\*\*<:in:1581429708971835403> Visibility Limited\*\*/);
   assert.ok(component.components[0].content.includes(
-    "-# \\[This Post may violate X’s rules against Abuse. [Learn more](https://help.x.com/rules-and-policies/enforcement-options)\\]",
+    "-# (This Post may violate X’s rules against Abuse. [Learn more](https://help.x.com/rules-and-policies/enforcement-options))",
   ));
   const deleted = normalizeTweet({__typename: "TweetUnavailable", reason: "Deleted"}, "123");
   const notice = JSON.parse(postComponentEmbed(deleted, "123", url)).component.components[0].content;
   assert.equal(notice,
-    "-# \\[This tweet was deleted by the tweet author. [Learn more](https://help.x.com/rules-and-policies/notices-on-x)\\]");
+    "-# (This tweet was deleted by the tweet author. [Learn more](https://help.x.com/rules-and-policies/notices-on-x))");
+});
+
+test("content warnings and disclosure badges appear in the requested format", () => {
+  const url = "https://x.com/i/status/123";
+  const restricted = normalizeTweet({__typename: "TweetUnavailable", reason: "NsfwViewerHasNoStatedAge"}, "123");
+  const warning = JSON.parse(postComponentEmbed(restricted, "123", url)).component.components[0].content;
+  assert.equal(warning, "-# <:in:1581429708971835403> (Content warning: This tweet's media is marked as sensitive by Twitter or the author.)");
+  const post = normalizeTweet({rest_id: "123", legacy: {full_text: "Body"}, content_disclosure: {
+    ai_generated_disclosure: {has_ai_generated_media: true},
+    advertising_disclosure: {is_paid_promotion: true},
+  }});
+  const parts = JSON.parse(postComponentEmbed(post, "123", url)).component.components;
+  assert.match(parts[0].content, /Body\n-# <:ai:1582140732934717441> Made with AI\n-# <:pm:1582140735375806485> Paid partnership$/);
 });
 
 test("protected tweets render one notice with archive links to the original URL", async (context) => {
@@ -634,16 +647,25 @@ test("link card previews put the gallery before the domain and linked title", ()
   assert.match(component.components[0].content, /Discord: https:\/\/discord\.com\/invite\/utdr/);
 });
 
-test("spaces display the host, title, audience, date and duration", async () => {
+test("space pages show a roster and tweets use the summary in place of the URL", async () => {
   const id = "1OwxWwQOPlNxQ";
   const route = target("https://x.com/i/spaces/" + id);
   assert.deepEqual(route, {type: "space", id});
   const start = Date.parse("2026-12-14T20:00:00Z");
-  const result = await specializedPreview(route, {readSpace: () => ({
-    title: "CloverIsJustice Space", start, ended_at: String(start + 5243000),
-    total_live_listeners: 887, creator_results: {result: {core: {name: "💛Clover💛"}}},
-  })});
-  assert.equal(result.required[0].content, "-# **💛Clover💛**\n**CloverIsJustice Space**\n887 tuned in · Dec 14 · 1:27:23");
+  const space = {
+    id, title: "CloverIsJustice Space", start, state: "Ended", ended_at: String(start + 5243000),
+    total_live_listeners: 887, creator_results: {result: {core: {name: "💛Clover💛", screen_name: "clover"}}},
+    participants: {speakers: [{user_results: {result: {core: {name: "Speaker", screen_name: "speaker"}}}}]},
+  };
+  const url = "https://x.com/i/spaces/" + id;
+  const result = await specializedPreview({...route, originalUrl: url}, {readSpace: () => space});
+  assert.match(result.required[0].content, /ENDED · 1:27:23\n## CloverIsJustice Space\n### Host/);
+  assert.match(result.required[0].content, /### Speakers\n\*\*Speaker\*\*/);
+  assert.ok(result.footer[0].content.includes("[Show more](" + url + ")"));
+  const tweet = {id_str: "123", text: url, user: {screen_name: "clover"}, space};
+  const parts = JSON.parse(postComponentEmbed(tweet, "123", "https://x.com/i/status/123")).component.components;
+  assert.doesNotMatch(parts[0].content, /spaces/);
+  assert.ok(parts.some(({content}) => content?.includes("887 tuned in · Dec 14 · 1:27:23")));
 });
 
 test("public article records preserve the page cover and publishing tweet stats", () => {

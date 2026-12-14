@@ -26,7 +26,8 @@ import {applyPostTranslation, defaultPostTranslation} from "./translations.js";
 import { unfurlPreviewLinks } from "./unfurl.js";
 import { metadataPreview, missingPreview, specializedPreview, unavailablePreview } from "./pages.js";
 import {applyPostSupplement, supplementPost} from "./postfallback.js";
-import {pageMetadataFromHtml, readPublicArticle, readPublicSpace} from "./publicpages.js";
+import {pageMetadataFromHtml, readPublicArticle, readPublicDisclosures, readPublicSpace} from "./publicpages.js";
+import {spaceIdFromTweet} from "./spaces.js";
 import {
   dominantColorFromImage,
   postDescription,
@@ -373,6 +374,7 @@ function parseXProfilePage(html, target) {
     user: {
       ...(username ? { screen_name: username } : {}),
       id_str: source?.restId ?? relayed?.id_str,
+      ...(relayed?.account_label ? {account_label: relayed.account_label} : {}),
       ...(protectedAccount !== undefined ? {protected: protectedAccount} : {}),
       ...(relayed?.professional ? {professional: relayed.professional} : {}),
       ...(source?.name || identity?.[1] ? { name: source?.name || identity[1] } : {}),
@@ -727,6 +729,8 @@ async function postPage(target, currentUrl, env) {
     user,
   };
   const shown = enrichedTweet.retweeting ?? enrichedTweet;
+  const spaceId = spaceIdFromTweet(shown);
+  const shownId = String(shown.id_str ?? shown.id ?? id);
   const context = [...(conversation.ancestors ?? []), ...(conversation.replies ?? [])].slice(-9);
   const [stock] = await Promise.all([
     fetchStock(enrichedTweet, env),
@@ -737,6 +741,11 @@ async function postPage(target, currentUrl, env) {
     }),
     target.language && applyPostTranslation(shown, id, target.language, loadSessions(env)),
     fillCommunityNames([enrichedTweet, ...(conversation.ancestors ?? []), ...(conversation.replies ?? [])], communityQuery(env)),
+    spaceId && readPublicSpace(spaceId, fetchFromX).then((space) => {
+      if (space && !space.disallow_join && !space.is_employee_only) shown.space = {...space, id: spaceId};
+    }),
+    !shown.labels && readPublicDisclosures(postOriginalUrl(shown, shownId), shownId, fetchFromX)
+      .then((labels) => { shown.labels = labels; }),
     Promise.all(context.map(async (post) => {
       const tweet = post.retweeting ?? post;
       applyPostSupplement(tweet, await supplementPost(tweet, fetchFromX, TWEET_MAX_BYTES, {countsOnly: true}));
@@ -770,7 +779,7 @@ async function postPage(target, currentUrl, env) {
 
 async function unavailablePostResponse(tweet, target, currentUrl) {
   const originalUrl = xEquivalentUrl(new URL(currentUrl));
-  if (["unavailable", "age-restricted", "sign-in-required"].includes(tweet?.notice?.kind) &&
+  if (["unavailable", "age-restricted"].includes(tweet?.notice?.kind) &&
     /^https:\/\/x\.com\/(?!i\/)[a-z\d_]{1,15}\/status(?:es)?\//i.test(originalUrl)) {
     const publicArticle = await readPublicArticle(originalUrl, target.id, fetchFromX);
     if (publicArticle) {

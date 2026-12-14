@@ -170,6 +170,10 @@ export function squareLinkCard(card) {
   return card?.width > 0 && card.width === card.height && card.name?.split(":").at(-1) === "summary";
 }
 
+export function spaceIdFromUrl(url) {
+  return typeof url === "string" ? url.match(/^https?:\/\/(?:www\.|mobile\.)?(?:x|twitter)\.com\/i\/spaces\/(1[a-z\d]{12,24})(?:[/?#]|$)/i)?.[1] : undefined;
+}
+
 export function formatPostText(tweet) {
   const entities = tweet?.entities ?? {};
   const resolved = tweet?.resolved_links;
@@ -187,7 +191,8 @@ export function formatPostText(tweet) {
   };
   const urls = entityList(entities, "urls").filter((entity) => {
     const destination = entityDestination(entity, resolved) ?? "";
-    if (!isArticleLink(destination) && !quoteSuffix?.test(destination)) return true;
+    const spaceLink = tweet?.space?.id && spaceIdFromUrl(destination) === tweet.space.id;
+    if (!spaceLink && !isArticleLink(destination) && !quoteSuffix?.test(destination)) return true;
     media.push(entity);
     return false;
   });
@@ -199,9 +204,9 @@ export function formatPostText(tweet) {
       raw = raw.slice(0, trailing.index).trimEnd();
     }
   }
-  if (articleIds.length) {
+  if (articleIds.length || tweet?.space?.id) {
     for (const [url] of raw.matchAll(/https?:\/\/[^\s<>()]+/gi)) {
-      if (isArticleLink(url)) media.push({url});
+      if (isArticleLink(url) || (tweet.space?.id && spaceIdFromUrl(url) === tweet.space.id)) media.push({url});
     }
   }
   const replyStart = Array.from(raw).slice(0, tweet?.reply_text_start ?? 0).join("").length;

@@ -149,7 +149,7 @@ export function profilePageIdentity(html, username) {
   let identity = null;
   let privacy = null;
   for (const result of profilePageResults(html, username)) {
-    if (result.identity_profile_labels_highlighted_label || result.professional) identity ??= normalizeUser(result);
+    if (result.identity_profile_labels_highlighted_label || result.professional || result.parody_commentary_fan_label) identity ??= normalizeUser(result);
     const protectedAccount = result.privacy?.protected ?? result.legacy?.protected ?? result.protected;
     if (typeof protectedAccount === "boolean") privacy ??= normalizeUser(result);
     if (identity && privacy) break;
@@ -276,7 +276,7 @@ function unavailableNotice(tweet) {
     /\bage[- ]restricted\b|\bunder 18\b/i.test(text)) return notices["age-restricted"];
   if (/^nsfwloggedout$/i.test(reason) ||
     /(?:log|sign) in to (?:twitter|x) to view|to view this media.{0,35}(?:log|sign) in/i.test(text)) {
-    return notices["sign-in-required"];
+    return notices["age-restricted"];
   }
   if (/\bwithheld (?:in|from)|\bcountry[- ]withheld\b/i.test(text)) return notices["country-withheld"];
   if (/\bcopyright (?:holder|claim|complaint|report|violation)|\bdmca (?:notice|takedown)/i.test(text)) return notices.copyright;
@@ -300,7 +300,7 @@ function interventionNotice(pivot) {
   if (pivot.softInterventionDisplayType === "Fosnr") {
     return {kind: "visibility-limited", text, url: notices.rules.url};
   }
-  if (/\bmade with ai\b/i.test(text)) return notices["made-with-ai"];
+  if (/\bmade with ai\b/i.test(text)) return null;
   if (/\b(?:manipulated|synthetic) media\b/i.test(text)) return notices["manipulated-media"];
   if (/\b(?:disputed|misleading) information\b/i.test(text)) return notices["misleading-information"];
   return null;
@@ -368,6 +368,7 @@ export function normalizeSyndicationTweet(tweet, id) {
     return normalizeTweet(tweet, id);
   }
   if (tweet.article) tweet.article = normalizeArticle(tweet.article);
+  if (tweet.content_disclosure) tweet.labels = {...tweet.labels, ...tweetDisclosures(tweet)};
   if (tweet.card) {
     tweet.poll ??= parsePoll(tweet.card);
     if (!tweet.poll) tweet.card_details ??= parseCard(tweet.card, tweet.entities?.urls);
@@ -390,6 +391,14 @@ export function normalizeSyndicationTweet(tweet, id) {
   };
 }
 
+export function tweetDisclosures(tweet) {
+  const value = tweet?.content_disclosure ?? tweet?.legacy?.content_disclosure;
+  return {
+    ai_generated: value?.ai_generated_disclosure?.has_ai_generated_media === true,
+    paid_partnership: value?.advertising_disclosure?.is_paid_promotion === true,
+  };
+}
+
 export function normalizeTweet(tweet, fallbackId) {
   if (!tweet || typeof tweet !== "object") return null;
   if (tweet.__typename === "TweetWithVisibilityResults" && tweet.tweet) {
@@ -404,8 +413,9 @@ export function normalizeTweet(tweet, fallbackId) {
       normalized.notice = notices["public-interest"];
     }
     const label = interventionNotice(tweet.softInterventionPivot) ?? interventionNotice(interstitial);
-    if (label && !(label.kind === "made-with-ai" && normalized.labels?.ai_generated)) {
-      normalized.notice ??= label;
+    if (label) normalized.notice ??= label;
+    if (/\bmade with ai\b/i.test(textValue(tweet.softInterventionPivot?.text?.text ?? interstitial?.text?.text))) {
+      normalized.labels = {...normalized.labels, ai_generated: true};
     }
     if (tweet.mediaVisibilityResults || tweet.sensitive_media_warning) normalized.possibly_sensitive = true;
     normalized.restricted_actions = [...new Set([...normalized.restricted_actions, ...restrictedActions(tweet)])];
@@ -532,10 +542,7 @@ export function normalizeTweet(tweet, fallbackId) {
       : null,
     article: normalizeArticle(article),
     source: tweet.source ?? legacy.source ?? null,
-    labels: {
-      ai_generated: tweet.content_disclosure?.ai_generated_disclosure?.has_ai_generated_media === true,
-      paid_partnership: tweet.content_disclosure?.advertising_disclosure?.is_paid_promotion === true,
-    },
+    labels: tweet.content_disclosure || legacy.content_disclosure ? tweetDisclosures(tweet) : undefined,
   };
 }
 

@@ -1,4 +1,4 @@
-import {mergeArticle, normalizeTweet} from "./normalize.js";
+import {mergeArticle, normalizeTweet, tweetDisclosures} from "./normalize.js";
 
 export function* relayResults(html, key) {
   for (const [, payload] of html.matchAll(/\bvalue:("(?:\\.|[^"\\])*")/g)) {
@@ -59,6 +59,18 @@ export async function readPublicSpace(id, read) {
     if (space.rest_id === id && space.metadata?.title) return space.metadata;
   }
   return null;
+}
+
+export async function readPublicDisclosures(url, id, read) {
+  const fields = {};
+  for (const {rest_id, result} of relayResults(await publicPage(url, read, 300), "tweet_result_by_rest_id")) {
+    const tweet = result?.tweet ?? result;
+    if (String(tweet?.rest_id ?? rest_id) !== id || tweet?.__typename === "TweetTombstone") continue;
+    for (const [key, value] of Object.entries(tweetDisclosures(tweet))) {
+      if (value) fields[key] = true;
+    }
+  }
+  return fields;
 }
 
 /*//////////////////////////////////////////////////////////////////////*/
