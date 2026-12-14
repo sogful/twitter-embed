@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {postComponentEmbed} from "../src/embeds.js";
-import {applyPostSupplement, supplementPost} from "../src/postfallback.js";
+import {postComponentEmbed} from "../src/preview/embeds.js";
+import {applyPostSupplement, supplementPost} from "../src/twitter/postfallback.js";
 
 const tweet = {
   id_str: "123",

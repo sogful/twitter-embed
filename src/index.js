@@ -1,13 +1,13 @@
 import routes from "../assets/routes.json" with {type: "json"};
-import {gifResponse, gifSource} from "./gifroutes.js";
-import {communityQuery, fillCommunityNames} from "./communities.js";
-import {fetchConversation} from "./conversations.js";
-import {UpstreamError, errorResponse, htmlResponse, isDiscordPreviewRequest, pageHtml} from "./html.js";
+import {gifResponse, gifSource} from "./media/gifroutes.js";
+import {communityQuery, fillCommunityNames} from "./twitter/communities.js";
+import {fetchConversation} from "./twitter/conversations.js";
+import {UpstreamError, errorResponse, htmlResponse, isDiscordPreviewRequest, pageHtml} from "./preview/html.js";
 import { Image } from "imagescript";
 import { normalizedUsername, resolveTarget, xEquivalentUrl } from "./routes.js";
 
 export { resolveTarget } from "./routes.js";
-export {UpstreamError} from "./html.js";
+export {UpstreamError} from "./preview/html.js";
 import {
   affiliationHandles,
   mergeArticle,
@@ -19,34 +19,34 @@ import {
   normalizeUser,
   profilePageIdentity,
   profilePageTweets,
-} from "./normalize.js";
-import { loadSessions } from "./sessions.js";
-import { graphql } from "./graphql.js";
-import {fillPublicProfileReplies, profileTimeline} from "./timelines.js";
-import {applyPostTranslation, defaultPostTranslation} from "./translations.js";
-import { unfurlPreviewLinks } from "./unfurl.js";
-import { metadataPreview, missingPreview, specializedPreview, unavailablePreview } from "./pages.js";
-import {applyPostSupplement, fillPostCounts, supplementPost} from "./postfallback.js";
-import {pageMetadataFromHtml, readPublicArticle, readPublicDisclosures, readPublicSpace} from "./publicpages.js";
-import {spaceIdFromTweet} from "./spaces.js";
+} from "./twitter/normalize.js";
+import { loadSessions } from "./twitter/sessions.js";
+import { graphql } from "./twitter/graphql.js";
+import {fillPublicProfileReplies, profileTimeline} from "./twitter/timelines.js";
+import {applyPostTranslation, defaultPostTranslation} from "./twitter/translations.js";
+import { unfurlPreviewLinks } from "./twitter/unfurl.js";
+import { metadataPreview, missingPreview, specializedPreview, unavailablePreview } from "./preview/pages.js";
+import {applyPostSupplement, fillPostCounts, supplementPost} from "./twitter/postfallback.js";
+import {pageMetadataFromHtml, readPublicArticle, readPublicDisclosures, readPublicSpace} from "./twitter/publicpages.js";
+import {spaceIdFromTweet} from "./twitter/spaces.js";
 import {
   dominantColorFromImage,
   postDescription,
   postImage,
-} from "./format.js";
+} from "./preview/format.js";
 import {
   createPayload,
   intentComponentEmbed,
   postComponentEmbed,
   postMediaOnlyEmbed,
   profileComponentEmbed,
-} from "./embeds.js";
+} from "./preview/embeds.js";
 import {
   profileBanner,
   profileDescription,
   profileImage,
   profileTitle,
-} from "./profile.js";
+} from "./preview/profile.js";
 
 const TWEET_MAX_BYTES = 1_000_000;
 const PROFILE_MAX_BYTES = 4_000_000;

@@ -1,4 +1,4 @@
-import notices from "../assets/notices.json" with {type: "json"};
+import notices from "../../assets/notices.json" with {type: "json"};
 
 function get(object, path) {
   return path.split(".").reduce((value, key) => value?.[key], object);

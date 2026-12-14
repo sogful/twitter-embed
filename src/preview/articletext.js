@@ -1,5 +1,5 @@
 import {limitNewlines, linkedText, literalMarkdown} from "./format.js";
-import {safeLink} from "./postmedia.js";
+import {safeLink} from "../media/postmedia.js";
 
 const prefixes = {
   "header-one": "### ",

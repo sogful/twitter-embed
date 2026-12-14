@@ -1,5 +1,5 @@
 import routes from "../assets/routes.json" with {type: "json"};
-import {translationLanguage} from "./translations.js";
+import {translationLanguage} from "./twitter/translations.js";
 
 const X_HOSTS = new Set(routes.xhosts);
 const RESERVED_PROFILE_PATHS = new Set(routes.reserved);

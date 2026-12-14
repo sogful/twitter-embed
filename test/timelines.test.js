@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {timelineMediaGallery} from "../src/embeds.js";
-import {specializedPreview} from "../src/pages.js";
+import {timelineMediaGallery} from "../src/preview/embeds.js";
+import {specializedPreview} from "../src/preview/pages.js";
 import {resolveTarget} from "../src/routes.js";
-import {profileTimeline} from "../src/timelines.js";
+import {profileTimeline} from "../src/twitter/timelines.js";
 
 const alice = {rest_id: "1", core: {name: "Alice", screen_name: "alice"}};
 

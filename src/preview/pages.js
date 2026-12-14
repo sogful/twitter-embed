@@ -1,5 +1,5 @@
-import routes from "../assets/routes.json" with {type: "json"};
-import {fillCommunityNames} from "./communities.js";
+import routes from "../../assets/routes.json" with {type: "json"};
+import {fillCommunityNames} from "../twitter/communities.js";
 import {
   actionRow,
   archiveText,
@@ -18,11 +18,11 @@ import {
   titleAction,
 } from "./embeds.js";
 import {EMOJI, emspace, cleanLocation, formatCount, formatDate, formatTextWithEntities, hasMediaWarning, linkedText, literalMarkdown, userBadges} from "./format.js";
-import {mergeArticle, normalizeAbout, normalizeArticle, normalizeSpotlights, normalizeUser, timelineTweets} from "./normalize.js";
-import {fillPostCounts} from "./postfallback.js";
-import {spaceSummary} from "./spaces.js";
+import {mergeArticle, normalizeAbout, normalizeArticle, normalizeSpotlights, normalizeUser, timelineTweets} from "../twitter/normalize.js";
+import {fillPostCounts} from "../twitter/postfallback.js";
+import {spaceSummary} from "../twitter/spaces.js";
 import {profileImage} from "./profile.js";
-import {mediaTimelineTweets} from "./timelines.js";
+import {mediaTimelineTweets} from "../twitter/timelines.js";
 
 const usertabs = routes.usertabs;
 const adminbadge = EMOJI.admin1 + EMOJI.admin2;

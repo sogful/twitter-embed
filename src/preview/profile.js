@@ -10,7 +10,7 @@ import {
   userBadges,
 } from "./format.js";
 
-import {affiliationHandles} from "./normalize.js";
+import {affiliationHandles} from "../twitter/normalize.js";
 
 function hasValue(value) {
   return value !== undefined && value !== null && value !== "";

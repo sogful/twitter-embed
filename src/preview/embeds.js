@@ -25,9 +25,9 @@ import {
   profileDetails,
   profileImage,
 } from "./profile.js";
-import {guestLink} from "./routes.js";
-import {spaceSummary} from "./spaces.js";
-import {MAX_MEDIA_ITEMS, postMedia, postMediaUnavailable, safeLink, safeMediaUrl, selectedPostMedia} from "./postmedia.js";
+import {guestLink} from "../routes.js";
+import {spaceSummary} from "../twitter/spaces.js";
+import {MAX_MEDIA_ITEMS, postMedia, postMediaUnavailable, safeLink, safeMediaUrl, selectedPostMedia} from "../media/postmedia.js";
 import {articletext} from "./articletext.js";
 
 const MAX_PAYLOAD_BYTES = 3_000;

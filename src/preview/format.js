@@ -1,4 +1,4 @@
-import emojis from "../assets/emojis.json" with {type: "json"};
+import emojis from "../../assets/emojis.json" with {type: "json"};
 
 export const EMOJI = Object.freeze(emojis);
 export const emspace = "\u2003";

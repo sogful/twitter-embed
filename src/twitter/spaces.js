@@ -1,4 +1,4 @@
-import {formatDate, spaceIdFromUrl} from "./format.js";
+import {formatDate, spaceIdFromUrl} from "../preview/format.js";
 
 export function spaceIdFromTweet(tweet) {
   for (const item of tweet.entities?.urls ?? []) {

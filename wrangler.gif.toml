@@ -1,5 +1,5 @@
 name = "twtembedgif"
-main = "src/gifworker.js"
+main = "src/media/gifworker.js"
 compatibility_date = "2026-12-09"
 workers_dev = true
 preview_urls = false

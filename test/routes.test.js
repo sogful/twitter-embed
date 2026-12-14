@@ -6,12 +6,12 @@ import {
   intentComponentEmbed,
   postComponentEmbed,
   profileComponentEmbed,
-} from "../src/embeds.js";
+} from "../src/preview/embeds.js";
 import { handleRequest, parseSyndicationProfile, resolveTarget } from "../src/index.js";
-import { normalizeSyndicationTweet, normalizeTweet, normalizeUser, profilePageIdentity, profilePageTweets } from "../src/normalize.js";
-import {parsePublicArticle} from "../src/publicpages.js";
-import { specializedPreview } from "../src/pages.js";
-import { fillCommunityNames } from "../src/communities.js";
+import { normalizeSyndicationTweet, normalizeTweet, normalizeUser, profilePageIdentity, profilePageTweets } from "../src/twitter/normalize.js";
+import {parsePublicArticle} from "../src/twitter/publicpages.js";
+import { specializedPreview } from "../src/preview/pages.js";
+import { fillCommunityNames } from "../src/twitter/communities.js";
 
 function target(value) {
   return resolveTarget(new URL(value));

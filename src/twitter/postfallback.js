@@ -1,4 +1,4 @@
-import {isPartialPost} from "./format.js";
+import {isPartialPost} from "../preview/format.js";
 import {mergeArticle, normalizeArticle, normalizeTweet} from "./normalize.js";
 
 const countfields = {

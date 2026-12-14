@@ -1,4 +1,4 @@
-import {timelineMediaGallery, timelineMediaLimit} from "./embeds.js";
+import {timelineMediaGallery, timelineMediaLimit} from "../preview/embeds.js";
 import {graphql} from "./graphql.js";
 import {timelineTweets} from "./normalize.js";
 

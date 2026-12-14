@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { parseEnv } from "node:util";
-import { EMOJI, postDescription, userBadges } from "../src/format.js";
+import { EMOJI, postDescription, userBadges } from "../src/preview/format.js";
 import { handleRequest } from "../src/index.js";
-import { normalizeTweet, normalizeUser, timelineTweets, tweetConversation } from "../src/normalize.js";
-import { loadSessions } from "../src/sessions.js";
-import { resetSessionRotation, twitterJson } from "../src/graphql.js";
+import { normalizeTweet, normalizeUser, timelineTweets, tweetConversation } from "../src/twitter/normalize.js";
+import { loadSessions } from "../src/twitter/sessions.js";
+import { resetSessionRotation, twitterJson } from "../src/twitter/graphql.js";
 
 test("session loader accepts quoted hyphenated and underscored token pairs", () => {
   const sessions = loadSessions({

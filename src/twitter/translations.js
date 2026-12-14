@@ -1,4 +1,4 @@
-import languages from "../assets/languages.json" with {type: "json"};
+import languages from "../../assets/languages.json" with {type: "json"};
 import {twitterJson} from "./graphql.js";
 
 const names = new Intl.DisplayNames("en", {type: "language", fallback: "none"});

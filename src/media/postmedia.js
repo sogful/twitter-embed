@@ -1,4 +1,4 @@
-import {dmcaPlaceholder, postImage} from "./format.js";
+import {dmcaPlaceholder, postImage} from "../preview/format.js";
 import {gifPathPrefix, gifSource} from "./gifroutes.js";
 
 export const MAX_MEDIA_ITEMS = 10;

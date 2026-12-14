@@ -5,9 +5,9 @@ import {
   escapeHtml,
   postDescription,
   postImage,
-} from "../src/format.js";
-import { profileDescription, profileImage, profileTitle } from "../src/profile.js";
-import { unfurlPreviewLinks } from "../src/unfurl.js";
+} from "../src/preview/format.js";
+import { profileDescription, profileImage, profileTitle } from "../src/preview/profile.js";
+import { unfurlPreviewLinks } from "../src/twitter/unfurl.js";
 
 test("post descriptions format available stats and skip missing fields", () => {
   const description = postDescription({

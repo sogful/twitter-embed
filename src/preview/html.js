@@ -1,5 +1,5 @@
 import {escapeHtml} from "./format.js";
-import {guestLink} from "./routes.js";
+import {guestLink} from "../routes.js";
 
 export function pageHtml({
   title,

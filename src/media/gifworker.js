@@ -1,5 +1,5 @@
-import create from "../.wrangler/gif/core.mjs";
-import wasm from "../.wrangler/gif/core.wasm";
+import create from "../../.wrangler/gif/core.mjs";
+import wasm from "../../.wrangler/gif/core.wasm";
 import {gifFallback, gifPathPrefix, gifSource} from "./gifroutes.js";
 
 const inputlimit = 15_000_000;
