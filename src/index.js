@@ -1,4 +1,5 @@
 import routes from "../assets/routes.json" with {type: "json"};
+import {gifResponse, gifSource} from "./gifroutes.js";
 import {communityQuery, fillCommunityNames} from "./communities.js";
 import {UpstreamError, errorResponse, htmlResponse, isDiscordPreviewRequest, pageHtml} from "./html.js";
 import { Image } from "imagescript";
@@ -914,6 +915,11 @@ export async function handleRequest(request, env = {}) {
   }
 
   const url = new URL(request.url);
+  const configured = URL.parse(env.GIF_CONVERTER_ORIGIN?.trim() ?? "");
+  const converter = configured?.protocol === "https:" && !configured.username && !configured.password &&
+    configured.origin !== url.origin ? configured : null;
+  const source = gifSource(url.pathname);
+  if (source) return gifResponse(request, converter, url.pathname, source);
   if (url.pathname === "/health") {
     const response = new Response("ok", { headers: { "Content-Type": "text/plain; charset=utf-8" } });
     return request.method === "HEAD" ? new Response(null, response) : response;
@@ -942,10 +948,7 @@ export async function handleRequest(request, env = {}) {
     });
   }
 
-  const converter = URL.parse(env.GIF_CONVERTER_ORIGIN?.trim() ?? "");
-  if (converter?.protocol === "https:" && !converter.username && !converter.password) {
-    target.gifOrigin = converter.origin;
-  }
+  if (converter) target.gifOrigin = url.origin;
 
   try {
     let response;

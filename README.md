@@ -51,7 +51,9 @@ it's relatively easy, add an object with auth_token and ct0 for each twitter ses
 
 for username history on /about, in ``.env`` set MEMORY_LOL_TOKEN to your [memory.lol](https://memory.lol/) google_token cookie <br>
 
-for GIF conversion, run `python scripts/gif.py` on a host with FFmpeg installed. serve it behind an HTTPS reverse proxy and set `GIF_CONVERTER_ORIGIN` to that public origin in the worker's environment. twitter GIFs use their original MP4 when the converter is disabled.
+for GIF conversion on Cloudflare, deploy `npx wrangler deploy --config wrangler.gif.toml` and set `GIF_CONVERTER_ORIGIN` in the embed worker to the converter's public HTTPS origin. the converter caches GIFs. the embed worker falls back to twitter's MP4 if the clip exceeds conversion limits or Cloudflare stops the conversion.
+
+to run the converter on your own host, use `python scripts/gif.py` with FFmpeg installed and serve it behind an HTTPS reverse proxy. leave `GIF_CONVERTER_ORIGIN` empty to use twitter's original MP4.
 <sup>and the same as a worker secret in prod</sup>
 <br>
 to deploy:

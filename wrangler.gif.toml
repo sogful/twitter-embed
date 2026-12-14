@@ -1,0 +1,11 @@
+name = "twtembedgif"
+main = "src/gifworker.js"
+compatibility_date = "2026-12-09"
+workers_dev = true
+preview_urls = false
+
+[build]
+command = "node scripts/gifbuild.js"
+
+[observability]
+enabled = true

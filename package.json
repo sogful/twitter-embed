@@ -9,6 +9,7 @@
     "check": "wrangler deploy --dry-run"
   },
   "dependencies": {
+    "@ffmpeg/core": "0.12.10",
     "imagescript": "^3.20.3"
   },
   "devDependencies": {

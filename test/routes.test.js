@@ -1076,6 +1076,25 @@ test("twitter GIFs use the configured converter and keep the native source when 
   assert.deepEqual(render([{type: "animated_gif", video_info: {variants: [variant, native]}}]), [native.url]);
 });
 
+test("the GIF route serves the converter response and falls back when conversion fails", async (context) => {
+  const request = new Request("https://pawx.eu.cc/gif/Example_1.gif?unused=1");
+  const env = {GIF_CONVERTER_ORIGIN: "https://converter.example.com"};
+  const mock = context.mock.method(globalThis, "fetch", async (url, options) => {
+    assert.equal(url, "https://converter.example.com/gif/Example_1.gif");
+    assert.equal(options.redirect, "manual");
+    return new Response("GIF89a", {headers: {"content-type": "image/gif"}});
+  });
+  const converted = await handleRequest(request, env);
+  assert.equal(converted.headers.get("content-type"), "image/gif");
+  assert.equal(await converted.text(), "GIF89a");
+  mock.mock.mockImplementation(async () => new Response(null, {status: 503}));
+  for (const config of [env, {}]) {
+    const fallback = await handleRequest(request, config);
+    assert.equal(fallback.status, 302);
+    assert.equal(fallback.headers.get("location"), "https://video.twimg.com/tweet_video/Example_1.mp4");
+  }
+});
+
 test("dmca media uses twitter's placeholder instead of the original attachment", () => {
   const image = "https://pbs.twimg.com/media/removed.jpg";
   const video = "https://video.twimg.com/removed.mp4";
