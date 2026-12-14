@@ -1039,6 +1039,23 @@ test("post requests supplement missing syndication counts without replacing valu
   }
 });
 
+test("large twitter videos select a smaller rendition or show a poster with a watch link", () => {
+  const poster = "https://pbs.twimg.com/amplify_video_thumb/example.jpg";
+  const variants = [256000, 2176000].map((bitrate) => ({
+    bitrate, content_type: "video/mp4", url: `https://video.twimg.com/amplify_video/${bitrate}.mp4`,
+  }));
+  const render = (duration_millis) => JSON.parse(postComponentEmbed({
+    id_str: "123", user: {screen_name: "alice"}, text: "Video",
+    mediaDetails: [{type: "video", media_url_https: poster, video_info: {duration_millis, variants}}],
+    video: {variants: [{type: "video/mp4", src: variants[1].url}]},
+  }, "123", "https://x.com/i/status/123")).component.components;
+  const medium = render(410000).find(({type}) => type === 12);
+  assert.deepEqual(medium.items.map(({media}) => media.url), [variants[0].url]);
+  const oversized = render(10075923);
+  assert.equal(oversized.find(({type}) => type === 12).items[0].media.url, poster);
+  assert.match(JSON.stringify(oversized), /\[Watch full video on twitter\]\(https:\/\/x.com\/i\/status\/123\)/);
+});
+
 test("native twitter GIFs use a looping GIF without altering ordinary videos", () => {
   const url = "https://video.twimg.com/tweet_video/sample.gif.mp4";
   const clip = "https://video.twimg.com/tweet_video/Example_1.mp4";
