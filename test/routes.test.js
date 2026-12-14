@@ -1051,9 +1051,19 @@ test("large twitter videos select a smaller rendition or show a poster with a wa
   }, "123", "https://x.com/i/status/123")).component.components;
   const medium = render(410000).find(({type}) => type === 12);
   assert.deepEqual(medium.items.map(({media}) => media.url), [variants[0].url]);
+  assert.equal(render(600000).find(({type}) => type === 12).items[0].media.url, variants[0].url);
+  const long = render(600001);
+  assert.equal(long.find(({type}) => type === 12).items[0].media.url, poster);
+  assert.ok(long.some(({content}) => content?.includes(`you can still watch it [here](${variants[1].url})`)));
   const oversized = render(10075923);
   assert.equal(oversized.find(({type}) => type === 12).items[0].media.url, poster);
-  assert.match(JSON.stringify(oversized), /\[Watch full video on twitter\]\(https:\/\/x.com\/i\/status\/123\)/);
+  assert.ok(oversized.some(({content}) => content?.includes(`you can still watch it [here](${variants[1].url})`)));
+  const summary = JSON.parse(postComponentEmbed({
+    id_str: "123", user: {screen_name: "alice"}, text: "Video",
+    video: {durationMs: 600001, poster, variants},
+  }, "123", "https://x.com/i/status/123")).component.components;
+  assert.equal(summary.find(({type}) => type === 12).items[0].media.url, poster);
+  assert.ok(summary.some(({content}) => content?.includes(`you can still watch it [here](${variants[1].url})`)));
 });
 
 test("twitter GIFs use the configured converter and keep the native source when disabled", () => {

@@ -160,6 +160,11 @@ function playableMedia(variants, poster, duration, compactVideo, gif, gifOrigin)
     const image = native?.url ?? native?.src ?? (/\.gif(?:\?|$)/i.test(poster ?? "") ? poster : null);
     if (image) return {url: image};
   }
+  if (!gif && duration > 600_000) {
+    const {mp4} = pickMp4(variants, 0, false);
+    const watch = safeMediaUrl(mp4?.url ?? mp4?.src);
+    return {url: poster, watch, oversized: !watch};
+  }
   const {mp4, oversized} = pickMp4(variants, duration, compactVideo);
   const url = mp4?.url ?? mp4?.src ?? poster;
   return {url: gif ? animationUrl(url, gifOrigin) : url, oversized};
@@ -167,12 +172,17 @@ function playableMedia(variants, poster, duration, compactVideo, gif, gifOrigin)
 
 function postMedia(tweet, card = [], {includeFallback = true, compactVideo = false, gifOrigin} = {}) {
   const details = postMediaDetails(tweet);
+  const videoPoster = tweet?.video?.poster;
+  const summary = tweet?.video?.variants ?? [];
+  const summaryDuration = tweet?.video?.durationMs;
   const removed = new Map(details.filter((media) => media.media_url_https && dmcaPlaceholder(media))
     .map((media) => [media.media_url_https, dmcaPlaceholder(media)]));
   const urls = (tweet?.photos ?? []).map(({url}) => removed.get(url) ?? url).filter(Boolean);
+  const watch = new Set();
   let oversized = false;
-  const addPlayable = ({url, oversized: tooLarge}) => {
+  const addPlayable = ({url, watch: direct, oversized: tooLarge}) => {
     if (url) urls.push(url);
+    if (direct) watch.add(direct);
     oversized ||= !!tooLarge;
   };
   for (const media of details) {
@@ -182,16 +192,16 @@ function postMedia(tweet, card = [], {includeFallback = true, compactVideo = fal
       continue;
     }
     if (media.type === "video" || media.type === "animated_gif") {
+      const duration = media.video_info?.duration_millis ??
+        (videoPoster && videoPoster === media.media_url_https ? summaryDuration : undefined);
       addPlayable(playableMedia(media.video_info?.variants ?? [], media.media_url_https,
-        media.video_info?.duration_millis, compactVideo, media.type === "animated_gif", gifOrigin));
+        duration, compactVideo, media.type === "animated_gif", gifOrigin));
     } else if (media.media_url_https) {
       urls.push(media.media_url_https);
     }
   }
 
-  const videoPoster = tweet?.video?.poster;
   const video = details.find((media) => media.type === "video" || media.type === "animated_gif");
-  const summary = tweet?.video?.variants ?? [];
   const detailed = video?.video_info?.variants ?? [];
   const sources = new Set(detailed.map(({url, src}) => (url ?? src)?.split("?")[0]).filter(Boolean));
   const shared = summary.some(({url, src}) => sources.has((url ?? src)?.split("?")[0]));
@@ -200,7 +210,7 @@ function postMedia(tweet, card = [], {includeFallback = true, compactVideo = fal
   if (removedVideo) urls.push(removedVideo);
   else if (!shared && !oversized) {
     addPlayable(playableMedia(summary, videoPoster,
-      video?.video_info?.duration_millis ?? tweet?.video?.durationMs, compactVideo, gif, gifOrigin));
+      video?.video_info?.duration_millis ?? summaryDuration, compactVideo, gif, gifOrigin));
   }
 
   if (!urls.length && includeFallback) {
@@ -213,7 +223,7 @@ function postMedia(tweet, card = [], {includeFallback = true, compactVideo = fal
     const {origin, pathname} = new URL(url);
     return !artwork.includes(origin + pathname);
   }).slice(0, MAX_MEDIA_ITEMS);
-  return {urls: unique, oversized};
+  return {urls: unique, oversized, watch: [...watch]};
 }
 
 function profilePostComponents(tweets, options) {
@@ -807,6 +817,9 @@ function fullPost(tweet, id, originalUrl, maxLength, mediaLimit, translationLeng
     section(postHeader(shown, maxLength, postUrl(shown) ?? url), safeMediaUrl(profileImage(shown.user))),
     translationLength && textDisplay(postTranslationText(shown, postUrl(shown) ?? url, translationLength)),
     mediaGallery(media.urls.slice(0, mediaLimit), undefined, spoiler, gifOrigin),
+    ...media.watch.map((video) => textDisplay(smallText(
+      "This video is very long! While Discord can't embed it properly, you can still watch it " + linkedText("here", video),
+    ))),
     media.oversized && textDisplay(smallText(linkedText("Watch full video on twitter", postUrl(shown) ?? url))),
     postMediaUnavailable(shown) && textDisplay(archiveText("media", postUrl(shown) ?? url)),
     postMediaTags(shown),
