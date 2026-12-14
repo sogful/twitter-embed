@@ -14,11 +14,10 @@ a cloudflare worker that provides overly formatted (component v2) twitter embeds
 - tweets<br>
   <sup>
   /``user``/status/``id``, /``user``/statuses/``id``, /i/status/``id``, /i/web/status/``id``, /home?post_id=``id`` <br>
-  <sup>append /photo, /video, or /media to show just attachments. append /1, /2, etc. to select an item in tweet order.</sup><br>
-  \+ /photo/``num``, /video/``num`` on a status <br>
-  for up to five replies: /replies, /comments, ?replies, ?comments, or ?sort_replies=recency, likes, relevant or relevancy <br>
-  for translations: append language code or name like /en, ?en, /spanish or ?spanish <br>
-  for other lists: /retweets, /reposts, /likes
+  \+ /photo, /video or /media to show just attachments, or along with /1, /2, etc to only select that item in tweet's order <br>
+  \+ /replies, /comments, ?replies, ?comments, or ?sort_replies=recency, likes, relevant/relevancy (all show up to 5 replies)<br>
+  \+ lang code or name like /en, ?en, /spanish or ?spanish for twitter's google/grok translation<br>
+  \+ /retweets, /reposts, /likes for other lists
   </sup>
 - articles<br>
   <sup>/i/article/``id`` or a tweet linking to an article</sup>
