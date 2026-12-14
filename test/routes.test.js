@@ -1148,7 +1148,7 @@ test("profile timeline tabs request only the selected feed and omit parent tweet
   assert.equal(galleries.length, 1);
   assert.deepEqual(galleries[0].items.map(({media, spoiler}) => [new URL(media.url).pathname.split("/").at(-1), Boolean(spoiler)]), [
     ["233.mp4", false], ["232.jpg", true], ["231.mp4", false], ["230.jpg", false], ["229.mp4", false],
-    ["228.jpg", false], ["227.mp4", false], ["226.jpg", false], ["225.mp4", false],
+    ["228.jpg", false],
   ]);
   assert.deepEqual(calls, ["UserTweets", "UserTweets", "UserRepliesTimeline", "UserPhotoTimeline", "UserVideoTimeline"]);
 });

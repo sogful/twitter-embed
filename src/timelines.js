@@ -1,4 +1,4 @@
-import {timelineMediaGallery} from "./embeds.js";
+import {timelineMediaGallery, timelineMediaLimit} from "./embeds.js";
 import {graphql} from "./graphql.js";
 import {timelineTweets} from "./normalize.js";
 
@@ -41,7 +41,7 @@ export async function mediaTimelineTweets(pages, readQuery, variables, accept = 
       const key = operation + ":" + cursor;
       if (!cursor || cursors.has(key)) return [];
       const newer = oldest ? result.filter((tweet) => newestFirst(tweet, oldest) <= 0) : [];
-      if (timelineMediaGallery(newer)?.items.length >= 9) return [];
+      if (timelineMediaGallery(newer)?.items.length >= timelineMediaLimit) return [];
       cursors.add(key);
       return [[operation, cursor]];
     });

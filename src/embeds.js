@@ -30,6 +30,7 @@ import {guestLink} from "./routes.js";
 const MAX_PAYLOAD_BYTES = 3_000;
 const MAX_COMPONENTS = 40;
 const MAX_MEDIA_ITEMS = 10;
+export const timelineMediaLimit = 6;
 
 function safeLink(url) {
   if (typeof url !== "string" || url.length > 2_048) return null;
@@ -337,7 +338,7 @@ function profileHeader(user, target) {
   return lines.join("\n");
 }
 
-export function timelineMediaGallery(tweets, limit = 9) {
+export function timelineMediaGallery(tweets, limit = timelineMediaLimit) {
   const items = new Map();
   for (const tweet of tweets) {
     for (const url of postMediaUrls(tweet, [], {includeFallback: false, compactVideo: true})) {

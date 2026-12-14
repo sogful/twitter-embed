@@ -41,10 +41,10 @@ test("profile media follows a newer short feed before taking older items", async
   assert.deepEqual(calls, [
     ["UserPhotoTimeline", undefined], ["UserVideoTimeline", undefined], ["UserPhotoTimeline", "next-photos"],
   ]);
-  assert.deepEqual(galleryIds(timelineMediaGallery(tweets)), ["130", "129", "128", "127", "126", "125", "124", "123", "122"]);
+  assert.deepEqual(galleryIds(timelineMediaGallery(tweets)), ["130", "129", "128", "127", "126", "125"]);
 });
 
-test("community media uses its dedicated timeline and fills nine gallery items across pages", async () => {
+test("community media uses its dedicated timeline and fills six gallery items across pages", async () => {
   const target = resolveTarget(new URL("https://pawx.eu.cc/i/communities/123/media"));
   assert.deepEqual(target, {type: "community", id: "123", tab: "media"});
   const calls = [];
@@ -56,8 +56,8 @@ test("community media uses its dedicated timeline and fills nine gallery items a
         banner_url: "https://pbs.twimg.com/media/banner.jpg",
       }}};
       return variables.cursor
-        ? timeline([116, 115, 114], "more-community-media")
-        : timeline([122, 121, 120, 119, 118, 117], "next-community-media");
+        ? timeline([118, 117, 116], "more-community-media")
+        : timeline([122, 121, 120, 119], "next-community-media");
     },
   });
   assert.deepEqual(calls, [
@@ -67,5 +67,5 @@ test("community media uses its dedicated timeline and fills nine gallery items a
   ]);
   assert.equal(result.image, "https://pbs.twimg.com/media/banner.jpg");
   assert.equal(result.required.filter(({type}) => type === 12).length, 1);
-  assert.deepEqual(galleryIds(result.required.find(({type}) => type === 12)), ["122", "121", "120", "119", "118", "117", "116", "115", "114"]);
+  assert.deepEqual(galleryIds(result.required.find(({type}) => type === 12)), ["122", "121", "120", "119", "118", "117"]);
 });
