@@ -42,12 +42,12 @@ async function publicNote(tweet, id, read) {
   return noteFromPage(new TextDecoder().decode(bytes), id);
 }
 
-async function publicRecord(id, read, maxBytes) {
+async function publicRecord(id, read, maxBytes, timeoutMs) {
   const bytes = await read("https://api.fxtwitter.com/status/" + id, {
     accept: "application/json",
     maxBytes,
     cacheTtl: 300,
-    timeoutMs: 2_000,
+    timeoutMs,
     serviceName: "FxTwitter",
   });
   const record = JSON.parse(new TextDecoder().decode(bytes)).tweet;
@@ -86,7 +86,7 @@ export async function supplementPost(tweet, read, maxBytes, {countsOnly = false}
 
   const [note, record] = await Promise.all([
     partial ? publicNote(tweet, id, read).catch(() => null) : null,
-    publicRecord(id, read, maxBytes).catch(() => null),
+    publicRecord(id, read, maxBytes, countsOnly ? 3_200 : 2_000).catch(() => null),
   ]);
   const counts = Object.fromEntries(fields.flatMap(([field, name]) => {
     const count = [note?.[field], record?.[name]].find((value) => Number.isSafeInteger(value) && value >= 0);
