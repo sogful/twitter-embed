@@ -112,12 +112,15 @@ function parseXUrl(url) {
     const statusTab = suffix[0]?.toLowerCase();
     const userTab = {retweets: "retweeters", retweeters: "retweeters", reposts: "retweeters", likes: "likes", favoriters: "likes"};
     if (Object.hasOwn(userTab, statusTab)) return {type: "user-list", id: basic.id, tab: userTab[statusTab]};
-    const known = ["photo", "video", "replies", "comments"].includes(statusTab);
+    const media = statusTab?.match(/^(?:photos?|media|videos?)(\d+)?$/);
+    const known = media || ["replies", "comments"].includes(statusTab);
     const pathlang = pathLanguage(known ? suffix.at(-1) : statusTab);
     if (statusTab && !known && !pathlang) return {type: "page"};
     const language = pathlang ?? queryLanguage(url)?.language;
     const replies = replySort(url, statusTab);
-    return {...basic, ...(replies ? {replies} : {}), ...(language ? {language} : {})};
+    const number = media?.[1] ?? (/^\d+$/.test(suffix[1] ?? "") ? suffix[1] : undefined);
+    return {...basic, ...(media ? {mediaOnly: true, ...(number !== undefined ? {mediaIndex: Number(number)} : {})} : {}),
+      ...(replies ? {replies} : {}), ...(language ? {language} : {})};
   }
 
   if (first?.toLowerCase() === "i") {

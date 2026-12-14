@@ -37,6 +37,7 @@ import {
   createPayload,
   intentComponentEmbed,
   postComponentEmbed,
+  postMediaOnlyEmbed,
   profileComponentEmbed,
 } from "./embeds.js";
 import {
@@ -694,6 +695,13 @@ function postOriginalUrl(tweet, id) {
 async function postPage(target, currentUrl, env) {
   const {id} = target;
   const tweet = await fetchTweet(id, env);
+  if (target.mediaOnly) {
+    const componentEmbed = postMediaOnlyEmbed(tweet, target.mediaIndex, target.gifOrigin);
+    return componentEmbed ? htmlResponse(pageHtml({
+      title: "Tweet media", description: "", currentUrl, originalUrl: xEquivalentUrl(new URL(currentUrl)),
+      componentEmbed, guest: target.guest,
+    })) : new Response(null, {status: 404});
+  }
   if (tweet?.__typename === "TweetTombstone" || tweet?.__typename === "TweetUnavailable" || tweet?.user?.protected) {
     return unavailablePostResponse(tweet.notice ? tweet : normalizeTweet(tweet, id), target, currentUrl);
   }

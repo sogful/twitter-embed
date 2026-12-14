@@ -42,9 +42,36 @@ function countComponents(component) {
 
 test("post routes include status, legacy statuses, and home post_id links", () => {
   assert.deepEqual(target("https://x.com/alice/status/123"), { type: "post", id: "123" });
-  assert.deepEqual(target("https://twitter.com/alice/statuses/456/photo/1"), { type: "post", id: "456" });
+  assert.deepEqual(target("https://twitter.com/alice/statuses/456/photo/1"), {type: "post", id: "456", mediaOnly: true, mediaIndex: 1});
   assert.deepEqual(target("https://x.com.coolsite.cv/home?post_id=789"), { type: "post", id: "789" });
   assert.deepEqual(target("https://x.com/i/web/status/123"), { type: "post", id: "123" });
+});
+
+test("tweet media routes render just the gallery and can select beyond the gallery limit", async (context) => {
+  const mediaDetails = Array.from({length: 15}, (_, index) => ({
+    type: "photo", media_url_https: `https://pbs.twimg.com/media/item${index + 1}.jpg`,
+  }));
+  mediaDetails[0] = {type: "video", media_url_https: "https://pbs.twimg.com/media/poster.jpg",
+    video_info: {variants: [{content_type: "video/mp4", url: "https://video.twimg.com/first.mp4"}]}};
+  context.mock.method(globalThis, "fetch", async (input) => {
+    assert.equal(new URL(input).hostname, "cdn.syndication.twimg.com");
+    return Response.json({id_str: "456", text: "Do not display me", mediaDetails,
+      photos: mediaDetails.slice(1).map(({media_url_https}) => ({url: media_url_https}))});
+  });
+  const base = "https://x.com.coolsite.cv/alice/status/456";
+  for (const [path, count, image] of [
+    ["/photo", 10, "https://video.twimg.com/first.mp4"],
+    ["/video/1", 1, "https://video.twimg.com/first.mp4"],
+    ["/media/15", 1, "https://pbs.twimg.com/media/item15.jpg"],
+  ]) {
+    const response = await handleRequest(discordRequest(base + path));
+    const {components} = getComponentEmbed(await response.text());
+    assert.equal(components.length, 1);
+    assert.equal(components[0].type, 12);
+    assert.equal(components[0].items.length, count);
+    assert.equal(components[0].items[0].media.url, image);
+  }
+  assert.equal((await handleRequest(discordRequest(base + "/media/16"))).status, 404);
 });
 
 test("documented post web intents resolve to their source post", () => {

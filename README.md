@@ -14,6 +14,7 @@ a cloudflare worker that provides overly formatted (component v2) twitter embeds
 - tweets<br>
   <sup>
   /``user``/status/``id``, /``user``/statuses/``id``, /i/status/``id``, /i/web/status/``id``, /home?post_id=``id`` <br>
+  <sup>append /photo, /video, or /media to show just attachments. append /1, /2, etc. to select an item in tweet order.</sup><br>
   \+ /photo/``num``, /video/``num`` on a status <br>
   for up to five replies: /replies, /comments, ?replies, ?comments, or ?sort_replies=recency, likes, relevant or relevancy <br>
   for translations: append language code or name like /en, ?en, /spanish or ?spanish <br>
