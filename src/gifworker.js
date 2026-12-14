@@ -1,6 +1,6 @@
 import create from "../.wrangler/gif/core.mjs";
 import wasm from "../.wrangler/gif/core.wasm";
-import {gifFallback, gifSource} from "./gifroutes.js";
+import {gifFallback, gifPathPrefix, gifSource} from "./gifroutes.js";
 
 const inputlimit = 15_000_000;
 const outputlimit = 8_000_000;
@@ -96,8 +96,10 @@ export default {
     const url = new URL(request.url);
     const source = gifSource(url.pathname);
     if (!source) return new Response(null, {status: 404});
-    const key = new Request(url.origin + url.pathname);
-    const cached = await caches.default.match(key);
+    const key = new Request(url.origin + url.pathname.replace(gifPathPrefix, "/gif/"));
+    const range = request.method === "GET" && request.headers.has("range");
+    const lookup = range ? new Request(key, {headers: request.headers}) : key;
+    const cached = await caches.default.match(lookup);
     if (cached) return request.method === "HEAD" ? new Response(null, cached) : cached;
     if (busy) return gifFallback(source);
     busy = true;
@@ -110,7 +112,12 @@ export default {
         "x-content-type-options": "nosniff",
       };
       const response = new Response(image, {headers});
-      context.waitUntil(caches.default.put(key, response.clone()));
+      const stored = caches.default.put(key, response.clone());
+      if (range) {
+        await stored;
+        return await caches.default.match(lookup) ?? response;
+      }
+      context.waitUntil(stored);
       return request.method === "HEAD" ? new Response(null, {headers}) : response;
     } catch (error) {
       console.warn("GIF conversion failed", error.message);

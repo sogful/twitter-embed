@@ -1076,9 +1076,9 @@ test("twitter GIFs use the configured converter and keep the native source when 
     .items.map((item) => item.media.url);
   const variant = {content_type: "video/mp4", url: clip};
   assert.deepEqual(render([{type: "animated_gif", video_info: {variants: [variant]}}], {variants: [variant]}),
-    [origin + "/gif/Example_1.gif"]);
+    [origin + "/gif/v2/Example_1.gif"]);
   assert.deepEqual(render([], {contentType: "gif", variants: [{type: "video/mp4", src: clip}]}),
-    [origin + "/gif/Example_1.gif"]);
+    [origin + "/gif/v2/Example_1.gif"]);
   assert.deepEqual(render([], {contentType: "gif", variants: [variant]}, null), [clip]);
   assert.deepEqual(render([{type: "video", video_info: {variants: [variant]}}]), [clip]);
   assert.deepEqual(render([{type: "animated_gif", video_info: {variants: [{...variant, url}]}}]), [url]);
@@ -1087,14 +1087,21 @@ test("twitter GIFs use the configured converter and keep the native source when 
 });
 
 test("the GIF route serves the converter response and falls back when conversion fails", async (context) => {
-  const request = new Request("https://pawx.eu.cc/gif/Example_1.gif?unused=1");
+  const request = new Request("https://pawx.eu.cc/gif/v2/Example_1.gif?unused=1", {
+    headers: {range: "bytes=0-5"},
+  });
   const env = {GIF_CONVERTER_ORIGIN: "https://converter.example.com"};
   const mock = context.mock.method(globalThis, "fetch", async (url, options) => {
     assert.equal(url, "https://converter.example.com/gif/Example_1.gif");
     assert.equal(options.redirect, "manual");
-    return new Response("GIF89a", {headers: {"content-type": "image/gif"}});
+    assert.equal(options.headers.get("range"), "bytes=0-5");
+    return new Response("GIF89a", {
+      status: 206, headers: {"content-type": "image/gif", "content-range": "bytes 0-5/123"},
+    });
   });
   const converted = await handleRequest(request, env);
+  assert.equal(converted.status, 206);
+  assert.equal(converted.headers.get("content-range"), "bytes 0-5/123");
   assert.equal(converted.headers.get("content-type"), "image/gif");
   assert.equal(await converted.text(), "GIF89a");
   mock.mock.mockImplementation(async () => new Response(null, {status: 503}));

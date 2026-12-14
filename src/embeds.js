@@ -26,6 +26,7 @@ import {
   profileImage,
 } from "./profile.js";
 import {guestLink} from "./routes.js";
+import {gifPathPrefix, gifSource} from "./gifroutes.js";
 
 const MAX_PAYLOAD_BYTES = 3_000;
 const MAX_COMPONENTS = 40;
@@ -46,7 +47,7 @@ function safeMediaUrl(value, gifOrigin) {
   const url = safeLink(value);
   if (!url) return null;
   const parsed = new URL(url);
-  const converted = gifOrigin && parsed.origin === gifOrigin && /^\/gif\/[\w-]{1,80}\.gif$/.test(parsed.pathname);
+  const converted = gifOrigin && parsed.origin === gifOrigin && gifSource(parsed.pathname);
   return converted || ["pbs.twimg.com", "video.twimg.com"].includes(parsed.hostname) ? url : null;
 }
 
@@ -151,7 +152,7 @@ function pickMp4(variants, duration, compact) {
 function animationUrl(url, gifOrigin) {
   const source = gifOrigin && typeof url === "string" &&
     url.match(/^https:\/\/video\.twimg\.com\/tweet_video\/([\w-]{1,80})\.mp4(?:\?[^#]*)?$/);
-  return source ? gifOrigin + "/gif/" + source[1] + ".gif" : url;
+  return source ? gifOrigin + gifPathPrefix + source[1] + ".gif" : url;
 }
 
 function playableMedia(variants, poster, duration, compactVideo, gif, gifOrigin) {
