@@ -546,7 +546,9 @@ async function fillProfileActivity(user) {
   const username = normalizedUsername(user.screen_name ?? user.username);
   const hasLikes = (user.favourites_count ?? user.favorites_count ?? user.stats?.likes) != null;
   if (!username || user.protected || (hasLikes && (user.statuses_count ?? user.stats?.posts) != null && user.created_at)) return;
-  const result = await fetchFxTwitterProfile({username}).catch(() => null);
+  const userId = /^\d{1,30}$/.test(String(user.id_str)) ? user.id_str : null;
+  const byId = userId ? await fetchFxTwitterProfile({userId}).catch(() => null) : null;
+  const result = byId ?? await fetchFxTwitterProfile({username}).catch(() => null);
   const source = result?.user;
   if (source?.screen_name?.toLowerCase() !== username.toLowerCase() ||
       (user.id_str && source.id_str && String(user.id_str) !== String(source.id_str))) return;

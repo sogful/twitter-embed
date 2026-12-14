@@ -300,7 +300,7 @@ test("profile fallbacks fill missing likes without replacing primary totals", as
   context.mock.method(globalThis, "fetch", async (input) => {
     const url = new URL(input);
     if (url.hostname === "syndication.twitter.com") return new Response(html);
-    assert.equal(url.href, "https://api.fxtwitter.com/2/profile/alice?about_account=1");
+    assert.equal(url.href, "https://api.fxtwitter.com/2/profile/id%3A42?about_account=1");
     return Response.json({code: 200, user: {id: "42", screen_name: "alice", statuses: 999, likes: 734}});
   });
   const response = await handleRequest(discordRequest("https://x.com.coolsite.cv/alice"));
