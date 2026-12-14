@@ -46,9 +46,8 @@ function safeMediaUrl(value) {
   const url = safeLink(value);
   if (!url) return null;
   const parsed = new URL(url);
-  return ["pbs.twimg.com", "video.twimg.com"].includes(parsed.hostname)
-    ? url
-    : null;
+  const fastgif = parsed.origin === "https://gif.fxtwitter.com" && /^\/tweet_video\/[a-z\d_-]+\.gif$/i.test(parsed.pathname);
+  return fastgif || ["pbs.twimg.com", "video.twimg.com"].includes(parsed.hostname) ? url : null;
 }
 
 function safeSpotlightMediaUrl(value) {
@@ -146,6 +145,22 @@ function pickMp4(variants, duration, compact) {
     videos.filter(({bitrate}) => bitrate > 0).at(-1) ?? videos[0];
 }
 
+function animationUrl(url) {
+  const source = typeof url === "string" && url.match(/^https:\/\/video\.twimg\.com\/tweet_video\/([a-z\d_-]+)\.mp4(?:\?[^#]*)?$/i);
+  return source ? "https://gif.fxtwitter.com/tweet_video/" + source[1] + ".gif" : url;
+}
+
+function playableMedia(variants, poster, duration, compactVideo, gif) {
+  if (gif) {
+    const native = variants.find((variant) => (variant.content_type ?? variant.type) === "image/gif");
+    const image = native?.url ?? native?.src ?? (/\.gif(?:\?|$)/i.test(poster ?? "") ? poster : null);
+    if (image) return image;
+  }
+  const mp4 = pickMp4(variants, duration, compactVideo);
+  const url = mp4?.url ?? mp4?.src ?? poster;
+  return gif ? animationUrl(url) : url;
+}
+
 function postMediaUrls(tweet, card = [], {includeFallback = true, compactVideo = false} = {}) {
   const details = postMediaDetails(tweet);
   const removed = new Map(details.filter((media) => media.media_url_https && dmcaPlaceholder(media))
@@ -158,9 +173,9 @@ function postMediaUrls(tweet, card = [], {includeFallback = true, compactVideo =
       continue;
     }
     if (media.type === "video" || media.type === "animated_gif") {
-      const mp4 = pickMp4(media.video_info?.variants ?? [], media.video_info?.duration_millis, compactVideo);
-      if (mp4?.url) urls.push(mp4.url);
-      else if (media.media_url_https) urls.push(media.media_url_https);
+      const playable = playableMedia(media.video_info?.variants ?? [], media.media_url_https,
+        media.video_info?.duration_millis, compactVideo, media.type === "animated_gif");
+      if (playable) urls.push(playable);
     } else if (media.media_url_https) {
       urls.push(media.media_url_https);
     }
@@ -169,10 +184,10 @@ function postMediaUrls(tweet, card = [], {includeFallback = true, compactVideo =
   const videoPoster = tweet?.video?.poster;
   const video = details.find((media) => media.type === "video" || media.type === "animated_gif");
   const removedVideo = removed.get(videoPoster) ?? dmcaPlaceholder(video);
-  const videoVariants = removedVideo ? [] : tweet?.video?.variants ?? [];
-  const bestVideo = pickMp4(videoVariants, video?.video_info?.duration_millis, compactVideo);
-  if (bestVideo?.src ?? bestVideo?.url) urls.push(bestVideo.src ?? bestVideo.url);
-  else if (removedVideo || videoPoster) urls.push(removedVideo ?? videoPoster);
+  const gif = video?.type === "animated_gif" || tweet?.video?.contentType === "gif";
+  const playable = removedVideo ?? playableMedia(tweet?.video?.variants ?? [], videoPoster,
+    video?.video_info?.duration_millis, compactVideo, gif);
+  if (playable) urls.push(playable);
 
   if (!urls.length && includeFallback) {
     const fallback = postImage({...tweet, quoting: null, ...(card.length ? {card: null, card_details: null, article: null} : {})}, true);

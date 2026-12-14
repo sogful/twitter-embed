@@ -1039,6 +1039,24 @@ test("post requests supplement missing syndication counts without replacing valu
   }
 });
 
+test("native twitter GIFs use a looping GIF without altering ordinary videos", () => {
+  const url = "https://video.twimg.com/tweet_video/sample.gif.mp4";
+  const clip = "https://video.twimg.com/tweet_video/Example_1.mp4";
+  const render = (media, video) => JSON.parse(postComponentEmbed({
+    id_str: "123", user: {screen_name: "alice"}, text: "Example", mediaDetails: media, video,
+  }, "123", "https://x.com/i/status/123")).component.components.find(({type}) => type === 12)
+    .items.map((item) => item.media.url);
+  const variant = {content_type: "video/mp4", url: clip};
+  assert.deepEqual(render([{type: "animated_gif", video_info: {variants: [variant]}}], {variants: [variant]}),
+    ["https://gif.fxtwitter.com/tweet_video/Example_1.gif"]);
+  assert.deepEqual(render([], {contentType: "gif", variants: [{type: "video/mp4", src: clip}]}),
+    ["https://gif.fxtwitter.com/tweet_video/Example_1.gif"]);
+  assert.deepEqual(render([{type: "video", video_info: {variants: [variant]}}]), [clip]);
+  assert.deepEqual(render([{type: "animated_gif", video_info: {variants: [{...variant, url}]}}]), [url]);
+  const native = {content_type: "image/gif", url: "https://pbs.twimg.com/media/Example_1.gif"};
+  assert.deepEqual(render([{type: "animated_gif", video_info: {variants: [variant, native]}}]), [native.url]);
+});
+
 test("dmca media uses twitter's placeholder instead of the original attachment", () => {
   const image = "https://pbs.twimg.com/media/removed.jpg";
   const video = "https://video.twimg.com/removed.mp4";
