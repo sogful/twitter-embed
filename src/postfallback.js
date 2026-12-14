@@ -60,6 +60,14 @@ function missingCount(tweet, field, name) {
   return tweet[field] == null && tweet.stats?.[name] == null && (name !== "views" || tweet.views?.count == null);
 }
 
+export function fillPostCounts(tweet, source) {
+  if (!source || tweet.__typename === "TweetTombstone") return;
+  for (const [field, name] of Object.entries(countfields)) {
+    const value = source[field] ?? source.stats?.[name] ?? (name === "views" ? source.views?.count : undefined);
+    if (value != null && missingCount(tweet, field, name)) tweet[field] = value;
+  }
+}
+
 export function applyPostSupplement(tweet, fields) {
   const partial = isPartialPost(tweet);
   for (const [field, value] of Object.entries(fields)) {
@@ -69,12 +77,12 @@ export function applyPostSupplement(tweet, fields) {
   }
 }
 
-export async function supplementPost(tweet, read, maxBytes) {
+export async function supplementPost(tweet, read, maxBytes, {countsOnly = false} = {}) {
   const id = String(tweet.id_str ?? tweet.id ?? "");
   if (!/^\d{1,30}$/.test(id) || tweet.__typename === "TweetTombstone" || tweet.user?.protected) return {};
   const fields = Object.entries(countfields).filter(([field, name]) => missingCount(tweet, field, name));
-  const partial = isPartialPost(tweet);
-  if (!fields.length && !partial && (!tweet.article || (tweet.article.text && tweet.article.image))) return {};
+  const partial = !countsOnly && isPartialPost(tweet);
+  if (!fields.length && !partial && (countsOnly || !tweet.article || (tweet.article.text && tweet.article.image))) return {};
 
   const [note, record] = await Promise.all([
     partial ? publicNote(tweet, id, read).catch(() => null) : null,
@@ -84,6 +92,7 @@ export async function supplementPost(tweet, read, maxBytes) {
     const count = [note?.[field], record?.[name]].find((value) => Number.isSafeInteger(value) && value >= 0);
     return Number.isSafeInteger(count) && count >= 0 ? [[field, count]] : [];
   }));
+  if (countsOnly) return counts;
   const article = normalizeArticle(record?.article);
   if (article) counts.article = article;
   if (!partial) return counts;

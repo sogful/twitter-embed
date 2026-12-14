@@ -362,6 +362,9 @@ export function normalizeSyndicationTweet(tweet, id) {
     return normalizeTweet(tweet, id);
   }
   if (tweet.article) tweet.article = normalizeArticle(tweet.article);
+  if (tweet.reply_count == null && Number.isSafeInteger(tweet.conversation_count)) {
+    tweet.reply_count = tweet.conversation_count;
+  }
   const parentId = tweet.in_reply_to_status_id_str ?? tweet.parent?.id_str;
   if (!/^\d{1,30}$/.test(parentId ?? "")) return tweet;
   const handle = tweet.in_reply_to_screen_name ??

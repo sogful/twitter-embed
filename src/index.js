@@ -748,6 +748,7 @@ async function postPage(target, currentUrl, env) {
     user,
   };
   const shown = enrichedTweet.retweeting ?? enrichedTweet;
+  const context = [...(conversation.ancestors ?? []), ...(conversation.replies ?? [])].slice(-9);
   const [stock] = await Promise.all([
     fetchStock(enrichedTweet, env),
     ((shown.id_str ?? shown.id) === (source.id_str ?? source.id)
@@ -757,6 +758,10 @@ async function postPage(target, currentUrl, env) {
     }),
     target.language && applyPostTranslation(shown, id, target.language, loadSessions(env)),
     fillCommunityNames([enrichedTweet, ...(conversation.ancestors ?? []), ...(conversation.replies ?? [])], communityQuery(env)),
+    Promise.all(context.map(async (post) => {
+      const tweet = post.retweeting ?? post;
+      applyPostSupplement(tweet, await supplementPost(tweet, fetchFromX, TWEET_MAX_BYTES, {countsOnly: true}));
+    })),
   ]);
   if (stock) enrichedTweet.stock = stock;
   const displayName = shown.user?.name ?? (username ? `@${username}` : "twitter tweet");

@@ -550,7 +550,7 @@ function communityLabel(tweet) {
 function replyContext(tweet) {
   const recipients = tweet.reply_to?.length ? tweet.reply_to : [{screen_name: tweet.in_reply_to_screen_name}];
   const handles = recipients.map(({screen_name}) => screen_name)
-    .filter((handle) => /^[A-Za-z0-9_]{1,15}$/.test(handle));
+    .filter((handle) => typeof handle === "string" && /^[A-Za-z0-9_]{1,15}$/.test(handle));
   const links = handles.slice(0, 2).map((handle) => linkedText("@" + handle, "https://x.com/" + handle));
   if (handles.length > 2) links.push(`${handles.length - 2} other${handles.length === 3 ? "" : "s"}`);
   const context = links.length > 2 ? links.slice(0, -1).join(", ") + " and " + links.at(-1) : links.join(" and ");

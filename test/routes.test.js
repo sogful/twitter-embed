@@ -1044,19 +1044,24 @@ test("syndication replies keep visible mentions and show their parent chain", as
       const start = body.indexOf("@" + screen_name);
       return {screen_name, indices: [start, start + screen_name.length + 1]};
     })},
-    parent: tweet("20", "parent", "The inline parent preview"),
+    parent: {...tweet("20", "parent", "The inline parent preview"), retweet_count: 14},
   };
   const posts = new Map([["10", root], ["20", parent], ["30", focal]]);
   context.mock.method(globalThis, "fetch", async (input) => {
     const url = new URL(input);
     if (url.hostname === "cdn.syndication.twimg.com") return Response.json(posts.get(url.searchParams.get("id")));
-    assert.equal(url.href, "https://api.fxtwitter.com/status/30");
-    return Response.json({tweet: {id: "30", views: 80}});
+    assert.equal(url.hostname, "api.fxtwitter.com");
+    const id = url.pathname.split("/").at(-1);
+    return Response.json({tweet: {id, views: 80, retweets: 99, bookmarks: 0}});
   });
   const response = await handleRequest(discordRequest("https://x.com.coolsite.cv/focal/status/30"));
   const {components} = getComponentEmbed(await response.text());
   assert.match(components[0].content, /The original tweet/);
+  assert.doesNotMatch(components[0].content, /Replying to/);
   assert.match(components[1].components[0].content, /The direct parent tweet/);
+  assert.match(components[1].components[0].content, /\[1\]\(https:\/\/x\.com\/intent\/tweet\?in_reply_to=20\)/);
+  assert.match(components[1].components[0].content, /\[14\]\(https:\/\/x\.com\/intent\/retweet\?tweet_id=20\)/);
+  assert.match(components[1].components[0].content, /<:bk:\d+> 0/);
   assert.equal(components[1].accessory.media.url, "https://pbs.twimg.com/media/parent.jpg");
   assert.match(components[2].content, /-# \[@focal\]\(https:\/\/x.com\/focal\)\n-# Replying to \[@parent\]\(https:\/\/x.com\/parent\), \[@alice\]\(https:\/\/x.com\/alice\) and 2 others\n\[@visible\]\(https:\/\/x.com\/visible\) thanks for the link/);
 });

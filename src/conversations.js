@@ -1,5 +1,6 @@
 import {graphql} from "./graphql.js";
 import {normalizeSyndicationTweet, tweetConversation} from "./normalize.js";
+import {fillPostCounts} from "./postfallback.js";
 import {loadSessions} from "./sessions.js";
 
 async function publicAncestors(tweet, known, readTweet) {
@@ -15,6 +16,7 @@ async function publicAncestors(tweet, known, readTweet) {
       await readTweet(id).catch(() => null);
     child = parent?.id_str === id ? parent : inline;
     if (!child || child.user?.protected) break;
+    if (child !== inline) fillPostCounts(child, inline);
     ancestors.unshift(child);
     seen.add(id);
   }
