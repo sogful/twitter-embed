@@ -1,6 +1,7 @@
 import routes from "../assets/routes.json" with {type: "json"};
 import {gifResponse, gifSource} from "./gifroutes.js";
 import {communityQuery, fillCommunityNames} from "./communities.js";
+import {fetchConversation} from "./conversations.js";
 import {UpstreamError, errorResponse, htmlResponse, isDiscordPreviewRequest, pageHtml} from "./html.js";
 import { Image } from "imagescript";
 import { normalizedUsername, resolveTarget, xEquivalentUrl } from "./routes.js";
@@ -10,14 +11,13 @@ export {UpstreamError} from "./html.js";
 import {
   affiliationHandles,
   normalizeAbout,
-  normalizeArticle,
   normalizeStock,
+  normalizeSyndicationTweet,
   normalizeSpotlights,
   normalizeTweet,
   normalizeUser,
   profilePageIdentity,
   profilePageTweets,
-  tweetConversation,
 } from "./normalize.js";
 import { loadSessions } from "./sessions.js";
 import { graphql } from "./graphql.js";
@@ -143,9 +143,7 @@ async function fetchSyndicationTweet(id) {
     cacheTtl: 300,
     timeoutMs: 4_000,
   });
-  const tweet = JSON.parse(new TextDecoder().decode(bytes));
-  if (tweet?.article) tweet.article = normalizeArticle(tweet.article);
-  return tweet;
+  return normalizeSyndicationTweet(JSON.parse(new TextDecoder().decode(bytes)), id);
 }
 
 async function fetchTweet(id, env) {
@@ -156,27 +154,6 @@ async function fetchTweet(id, env) {
     console.warn("Authenticated twitter post lookup failed:", error?.message ?? error);
   }
   return fetchSyndicationTweet(id);
-}
-
-async function fetchConversation(target, tweet, env) {
-  const sessions = loadSessions(env);
-  if (!sessions.length || (!target.replies && !tweet?.in_reply_to_status_id_str)) return {};
-  const rankingMode = {recency: "Recency", likes: "Likes", relevance: "Relevance"};
-  try {
-    const data = await graphql(sessions, "TweetDetail", {
-      focalTweetId: target.id,
-      rankingMode: rankingMode[target.replies] ?? "Relevance",
-      withFocalTweet: true,
-      withCommunity: true,
-      withBirdwatchNotes: true,
-      includePromotedContent: false,
-      withVoice: true,
-      with_rux_injections: false,
-    });
-    return tweetConversation(data, target.id, Boolean(target.replies));
-  } catch {
-    return {};
-  }
 }
 
 async function fetchStock(tweet, env) {
@@ -744,7 +721,7 @@ async function postPage(target, currentUrl, env) {
     return previewResponse(missingPreview(target, originalUrl), currentUrl, originalUrl, target.guest);
   }
 
-  const conversationPromise = fetchConversation(target, tweet, env);
+  const conversationPromise = fetchConversation(target, tweet, env, fetchSyndicationTweet);
   const source = tweet.retweeting ?? tweet;
   const earlySupplement = supplementPost(source, fetchFromX, TWEET_MAX_BYTES);
 

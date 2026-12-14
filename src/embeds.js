@@ -548,7 +548,8 @@ function communityLabel(tweet) {
 }
 
 function replyContext(tweet) {
-  const handles = (tweet.reply_to ?? []).map(({screen_name}) => screen_name)
+  const recipients = tweet.reply_to?.length ? tweet.reply_to : [{screen_name: tweet.in_reply_to_screen_name}];
+  const handles = recipients.map(({screen_name}) => screen_name)
     .filter((handle) => /^[A-Za-z0-9_]{1,15}$/.test(handle));
   const links = handles.slice(0, 2).map((handle) => linkedText("@" + handle, "https://x.com/" + handle));
   if (handles.length > 2) links.push(`${handles.length - 2} other${handles.length === 3 ? "" : "s"}`);
@@ -671,8 +672,9 @@ export function compactPost(tweet, {
   }
   const content = [
     smallText(heading), smallText(repostText(tweet)), communityLabel(shown), smallText(caption),
+    smallText(replyContext(shown)),
     ...(handle && handle.toLowerCase() === omitAccountLabelsFor?.toLowerCase() ? [] : accountLabels(shown?.user)),
-    smallText(replyContext(shown)), postNotice(shown)?.content,
+    postNotice(shown)?.content,
     subtext ? smallText(body) : body,
     mediaLinks ? compactMedia(shown) : "",
     postMediaUnavailable(shown) ? archiveText("media", postUrl(shown)) : "",
@@ -775,8 +777,8 @@ function postHeader(tweet, maxLength, originalUrl) {
     communityLabel(tweet),
     postAuthor(tweet),
     handle ? smallText(linkedText("@" + handle, "https://x.com/" + handle) + affiliationText(tweet.user)) : "",
-    ...accountLabels(tweet.user),
     smallText(replyContext(tweet)),
+    ...accountLabels(tweet.user),
     postNotice(tweet)?.content,
     postBody(tweet, maxLength, originalUrl),
     stock?.symbol

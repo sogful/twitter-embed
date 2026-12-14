@@ -1025,6 +1025,42 @@ test("profile requests use X page metadata when timeline syndication is rate-lim
   }
 });
 
+test("syndication replies keep visible mentions and show their parent chain", async (context) => {
+  const mentions = ["parent", "alice", "bob", "carol", "visible"];
+  const prefix = mentions.slice(0, -1).map((handle) => "@" + handle).join(" ") + " ";
+  const body = prefix + "@visible thanks for the link";
+  const tweet = (id, screen_name, text) => ({
+    __typename: "Tweet", id_str: id, text,
+    favorite_count: 1, conversation_count: 1,
+    user: {screen_name, profile_banner_url: "https://pbs.twimg.com/profile_banners/example"},
+  });
+  const root = tweet("10", "root", "The original tweet");
+  const parent = {...tweet("20", "parent", "The direct parent tweet"), in_reply_to_status_id_str: "10",
+    in_reply_to_screen_name: "root", photos: [{url: "https://pbs.twimg.com/media/parent.jpg"}]};
+  const focal = {
+    ...tweet("30", "focal", body), in_reply_to_screen_name: "parent", in_reply_to_status_id_str: "20",
+    display_text_range: [prefix.length, body.length],
+    entities: {user_mentions: mentions.map((screen_name) => {
+      const start = body.indexOf("@" + screen_name);
+      return {screen_name, indices: [start, start + screen_name.length + 1]};
+    })},
+    parent: tweet("20", "parent", "The inline parent preview"),
+  };
+  const posts = new Map([["10", root], ["20", parent], ["30", focal]]);
+  context.mock.method(globalThis, "fetch", async (input) => {
+    const url = new URL(input);
+    if (url.hostname === "cdn.syndication.twimg.com") return Response.json(posts.get(url.searchParams.get("id")));
+    assert.equal(url.href, "https://api.fxtwitter.com/status/30");
+    return Response.json({tweet: {id: "30", views: 80}});
+  });
+  const response = await handleRequest(discordRequest("https://x.com.coolsite.cv/focal/status/30"));
+  const {components} = getComponentEmbed(await response.text());
+  assert.match(components[0].content, /The original tweet/);
+  assert.match(components[1].components[0].content, /The direct parent tweet/);
+  assert.equal(components[1].accessory.media.url, "https://pbs.twimg.com/media/parent.jpg");
+  assert.match(components[2].content, /-# \[@focal\]\(https:\/\/x.com\/focal\)\n-# Replying to \[@parent\]\(https:\/\/x.com\/parent\), \[@alice\]\(https:\/\/x.com\/alice\) and 2 others\n\[@visible\]\(https:\/\/x.com\/visible\) thanks for the link/);
+});
+
 test("post requests supplement missing syndication counts without replacing values", async () => {
   const post = {
     __typename: "Tweet",

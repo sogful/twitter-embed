@@ -343,6 +343,40 @@ export function mergeArticle(article, fallback) {
   };
 }
 
+function replyRecipients(handle, userId, mentions, limit) {
+  const handles = new Map();
+  for (const mention of mentions ?? []) {
+    if (!mention.screen_name || !(mention.indices?.[1] <= limit)) continue;
+    const {screen_name, id_str} = mention;
+    handles.set(screen_name.toLowerCase(), {screen_name, id_str});
+  }
+  if (handle && !handles.has(handle.toLowerCase())) {
+    return [{screen_name: handle, id_str: userId}, ...handles.values()];
+  }
+  return [...handles.values()];
+}
+
+export function normalizeSyndicationTweet(tweet, id) {
+  if (!tweet) return tweet;
+  if (tweet.__typename === "TweetTombstone" || tweet.__typename === "TweetUnavailable" || tweet.user?.protected) {
+    return normalizeTweet(tweet, id);
+  }
+  if (tweet.article) tweet.article = normalizeArticle(tweet.article);
+  const parentId = tweet.in_reply_to_status_id_str ?? tweet.parent?.id_str;
+  if (!/^\d{1,30}$/.test(parentId ?? "")) return tweet;
+  const handle = tweet.in_reply_to_screen_name ??
+    (tweet.parent?.id_str === parentId ? tweet.parent.user?.screen_name : undefined);
+  const start = tweet.display_text_range?.[0] ?? 0;
+  return {
+    ...tweet,
+    in_reply_to_status_id_str: parentId,
+    in_reply_to_screen_name: handle,
+    reply_to: replyRecipients(handle, tweet.in_reply_to_user_id_str, tweet.entities?.user_mentions, start),
+    reply_text_start: start,
+    text_display_end: tweet.display_text_range?.[1],
+  };
+}
+
 export function normalizeTweet(tweet, fallbackId) {
   if (!tweet || typeof tweet !== "object") return null;
   if (tweet.__typename === "TweetWithVisibilityResults" && tweet.tweet) {
@@ -387,12 +421,7 @@ export function normalizeTweet(tweet, fallbackId) {
   const noteMentions = noteTextStart ? note.entity_set?.user_mentions : undefined;
   const mentions = noteMentions ?? legacy.entities?.user_mentions ?? tweet.mention_entities;
   const mentionLimit = noteMentions ? noteTextStart : legacyTextStart;
-  const replyTo = mentions
-    ?.filter((mention) => mention.screen_name && mention.indices?.[1] <= mentionLimit)
-    .map(({screen_name, id_str}) => ({screen_name, id_str})) ?? [];
-  if (parentId && parentHandle && !replyTo.some(({screen_name}) => screen_name.toLowerCase() === parentHandle.toLowerCase())) {
-    replyTo.unshift({screen_name: parentHandle, id_str: legacy.in_reply_to_user_id_str});
-  }
+  const replyTo = parentId ? replyRecipients(parentHandle, legacy.in_reply_to_user_id_str, mentions, mentionLimit) : [];
   const legacyMedia = mediaFromLegacy(legacy);
   const relayMedia = Array.isArray(tweet.media_entities2) ? tweet.media_entities2 : [];
   const chars = relayMedia.length ? Array.from(text) : [];
