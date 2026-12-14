@@ -425,6 +425,7 @@ function parseXProfilePage(html, target) {
       ...(!hasExactDate && joined ? {created_at_precision: "month"} : {}),
       ...(source?.followers !== undefined ? { followers_count: source.followers } : {}),
       ...(source?.following !== undefined ? { friends_count: source.following } : {}),
+      ...(relayed?.favourites_count !== undefined ? {favourites_count: relayed.favourites_count} : {}),
       ...(source?.tweets !== undefined
         ? { statuses_count: source.tweets }
         : postCount !== undefined
@@ -511,6 +512,7 @@ function parseFxTwitterProfile(payload) {
       followers_count: source.followers,
       friends_count: source.following,
       statuses_count: source.statuses,
+      favourites_count: source.likes,
       ...(labelType ? { highlighted_label: { user_label_type: labelType } } : {}),
     },
     tweets: [],
@@ -538,6 +540,19 @@ async function fetchFxTwitterProfile({ username, userId }) {
     );
   }
   return parseFxTwitterProfile(payload);
+}
+
+async function fillProfileActivity(user) {
+  const username = normalizedUsername(user.screen_name ?? user.username);
+  const hasLikes = (user.favourites_count ?? user.favorites_count ?? user.stats?.likes) != null;
+  if (!username || user.protected || (hasLikes && (user.statuses_count ?? user.stats?.posts) != null && user.created_at)) return;
+  const result = await fetchFxTwitterProfile({username}).catch(() => null);
+  const source = result?.user;
+  if (source?.screen_name?.toLowerCase() !== username.toLowerCase() ||
+      (user.id_str && source.id_str && String(user.id_str) !== String(source.id_str))) return;
+  if (!hasLikes) user.favourites_count = source.favourites_count;
+  user.statuses_count ??= user.stats?.posts ?? source.statuses_count;
+  user.created_at ??= source.created_at;
 }
 
 /*//////////////////////////////////////////////////////////////////////*/
@@ -676,6 +691,7 @@ async function profilePage(target, currentUrl, env) {
     media ? unfurlPreviewLinks(user, profile.locationSpotlight, profile.communities) : replies.then(() => Promise.all([
       unfurlPreviewLinks(profile), fillCommunityNames(profile.tweets ?? [], communityQuery(env)),
     ])),
+    fillProfileActivity(user),
   ]);
   if (handles?.length) user.affiliations = handles;
   const username = user?.screen_name ?? target.username;

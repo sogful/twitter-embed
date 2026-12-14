@@ -45,6 +45,19 @@ function profileStats(user, component) {
   return values;
 }
 
+function profileActivity(user) {
+  const tweets = user.statuses_count ?? user.stats?.posts;
+  const likes = user.favourites_count ?? user.favorites_count ?? user.stats?.likes;
+  const tweetTotal = formatProfileCount(tweets);
+  const likeTotal = formatProfileCount(likes);
+  const days = (Date.now() - new Date(user.created_at ?? NaN).getTime()) / 86_400_000;
+  const rate = tweetTotal !== null && days >= 1 ? ` (~${Math.round(Number(tweets) / days)}/d)` : "";
+  return [
+    tweetTotal !== null ? tweetTotal + " tweets" + rate : "",
+    likeTotal !== null ? likeTotal + " likes" : "",
+  ].filter(Boolean).join(", ");
+}
+
 /*//////////////////////////////////////////////////////////////////////*/
 
 function externalWebsite(user, component) {
@@ -153,6 +166,8 @@ export function profileDetails(user, {component = false, bio = profileBio(user)}
     ? limitNewlines(line).split("\n").map((part) => part.trim() ? "-# " + part : "").join("\n") : line));
   const stats = profileStats(user, component);
   if (stats.length) lines.push(stats.join(component ? emspace : " · "));
+  const activity = component && profileActivity(user);
+  if (activity) lines.push("-# " + activity);
   return lines.join("\n");
 }
 

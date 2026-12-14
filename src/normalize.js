@@ -205,6 +205,7 @@ export function normalizeUser(user) {
     followers_count: user.relationship_counts?.followers ?? legacy.followers_count,
     friends_count: user.relationship_counts?.following ?? legacy.friends_count,
     statuses_count: user.tweet_counts?.tweets ?? user.statuses_count ?? legacy.statuses_count,
+    favourites_count: user.favourites_count ?? user.favorites_count ?? legacy.favourites_count ?? legacy.favorites_count,
     entities: {...user.entities, ...legacy.entities, ...user.profile_bio?.entities},
     ...(categories.length || professionalid ? {professional: {categories, id_str: professionalid}} : {}),
     account_label: label,

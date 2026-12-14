@@ -276,6 +276,38 @@ test("profile post timestamps link to the original X post", () => {
   assert.equal(postLinks.length, 1);
 });
 
+test("profile activity displays full totals and the daily rate below follower counts", (context) => {
+  context.mock.timers.enable({apis: ["Date"], now: new Date("2020-01-11T00:00:00Z")});
+  const user = normalizeUser({legacy: {
+    screen_name: "alice", created_at: "2020-01-01T00:00:00Z",
+    friends_count: 1, followers_count: 2, statuses_count: 117250, favourites_count: 558222,
+  }});
+  const render = (profile) => JSON.parse(profileComponentEmbed({user: profile}, {username: "alice"}))
+    .component.components[0].content;
+  assert.match(render(user), /Followers\]\(https:\/\/x\.com\/alice\/followers\)\n-# 117,250 tweets \(~11725\/d\), 558,222 likes$/);
+  assert.match(render({...user, created_at: undefined, favourites_count: 0}), /-# 117,250 tweets, 0 likes$/);
+  assert.match(render({...user, statuses_count: undefined}), /-# 558,222 likes$/);
+  assert.doesNotMatch(render({...user, statuses_count: undefined, favourites_count: undefined}), /tweets|likes/);
+});
+
+test("profile fallbacks fill missing likes without replacing primary totals", async (context) => {
+  const user = {id_str: "42", screen_name: "alice", statuses_count: 120, followers_count: 2};
+  const html = `<script id="__NEXT_DATA__" type="application/json">${JSON.stringify({
+    props: {pageProps: {headerProps: {screenName: "alice"}, timeline: {
+      entries: [{type: "tweet", content: {tweet: {id_str: "123", user}}}],
+    }}},
+  })}</script>`;
+  context.mock.method(globalThis, "fetch", async (input) => {
+    const url = new URL(input);
+    if (url.hostname === "syndication.twitter.com") return new Response(html);
+    assert.equal(url.href, "https://api.fxtwitter.com/2/profile/alice?about_account=1");
+    return Response.json({code: 200, user: {id: "42", screen_name: "alice", statuses: 999, likes: 734}});
+  });
+  const response = await handleRequest(discordRequest("https://x.com.coolsite.cv/alice"));
+  const {components} = getComponentEmbed(await response.text());
+  assert.match(components[0].content, /Followers\]\(https:\/\/x\.com\/alice\/followers\)\n-# 120 tweets, 734 likes/);
+});
+
 test("relay posts without a date use their linked snowflake timestamp", () => {
   const id = "2131178182279930231";
   const card = compactPost({id_str: id, user: {screen_name: "example_"}, text: "a post"});
