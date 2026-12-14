@@ -148,10 +148,15 @@ function* profilePageResults(html, username) {
 }
 
 export function profilePageIdentity(html, username) {
+  let identity = null;
+  let privacy = null;
   for (const result of profilePageResults(html, username)) {
-    if (result.identity_profile_labels_highlighted_label || result.professional) return normalizeUser(result);
+    if (result.identity_profile_labels_highlighted_label || result.professional) identity ??= normalizeUser(result);
+    const protectedAccount = result.privacy?.protected ?? result.legacy?.protected ?? result.protected;
+    if (typeof protectedAccount === "boolean") privacy ??= normalizeUser(result);
+    if (identity && privacy) break;
   }
-  return null;
+  return privacy ? {...(identity ?? privacy), protected: privacy.protected} : identity;
 }
 
 export function profilePageTweets(html, username) {

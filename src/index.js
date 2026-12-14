@@ -292,6 +292,7 @@ function xProfileData(html, username) {
     isBlueVerified: readField("isBlueVerified"),
     location: readField("location"),
     name: readField("name"),
+    profileStatus: readField("profileStatus"),
     restId: readField("restId"),
     screenName: readField("screenName"),
     tweets: readField("tweets"),
@@ -401,6 +402,7 @@ function parseXProfilePage(html, target) {
       ? source.affiliateLabelDescription
       : undefined;
   const relayed = profilePageIdentity(html, username);
+  const protectedAccount = relayed?.protected ?? (source?.profileStatus === "ProtectedFromViewer" ? true : undefined);
   const affiliations = affiliationHandles(relayed?.affiliations,
     /\bautomated\b/i.test(affiliateLabelDescription ?? "") ? null : source?.affiliateLabelUrl);
   const highlightedDescription = affiliations.length ? undefined : affiliateLabelDescription;
@@ -413,6 +415,7 @@ function parseXProfilePage(html, target) {
     user: {
       ...(username ? { screen_name: username } : {}),
       id_str: source?.restId ?? relayed?.id_str,
+      ...(protectedAccount !== undefined ? {protected: protectedAccount} : {}),
       ...(relayed?.professional ? {professional: relayed.professional} : {}),
       ...(source?.name || identity?.[1] ? { name: source?.name || identity[1] } : {}),
       ...(description ? { description } : {}),
@@ -444,7 +447,7 @@ function parseXProfilePage(html, target) {
           }
         : {}),
     },
-    tweets: !target.tab || target.tab === "tweets" ? profilePageTweets(html, username) : [],
+    tweets: !protectedAccount && (!target.tab || target.tab === "tweets") ? profilePageTweets(html, username) : [],
     latestTweetId: null,
   };
 }

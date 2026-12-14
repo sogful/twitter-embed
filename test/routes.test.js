@@ -883,6 +883,33 @@ test("public profile timelines match anonymous relay entries by profile identity
   assert.deepEqual(profilePageTweets(html, "Alice").map(({text}) => text), ["Alice's timeline"]);
 });
 
+test("public profile fallbacks show the protected badge without timeline content", async (context) => {
+  const relay = (result) => "value:" + JSON.stringify(JSON.stringify({
+    data: {user_result_by_screen_name: {result}},
+  }));
+  const identity = {id: "relay-alice", rest_id: "123", core: {screen_name: "alice"}};
+  const profile = relay({...identity, professional: {category: []}});
+  const privacy = relay({id: identity.id, privacy: {protected: true}});
+  const timeline = relay({id: identity.id, profile_user_originals_timeline: {instructions: [{
+    entries: [{content: {itemContent: {tweet_results: {result: {rest_id: "456", legacy: {full_text: "Protected body"}}}}}}],
+  }]}});
+  const title = '<meta property="og:title" content="Alice (@alice) on X">';
+  let html;
+  context.mock.method(globalThis, "fetch", async (input) => {
+    const url = new URL(input);
+    if (url.hostname === "syndication.twitter.com") return new Response(null, {status: 429});
+    assert.equal(url.href, "https://x.com/alice");
+    return new Response(html);
+  });
+  for (const signal of [privacy, '$username#_profile#alice{} l:$R[0]={profileStatus:"ProtectedFromViewer",restId:"123"}']) {
+    html = [title, profile, signal, timeline].join("\n");
+    const response = await handleRequest(discordRequest("https://x.com.coolsite.cv/alice"));
+    const body = await response.text();
+    assert.match(JSON.stringify(getComponentEmbed(body)), /<:pv:1486000566361391305>/);
+    assert.doesNotMatch(body, /Protected body/);
+  }
+});
+
 test("root serves the README without intercepting the existing url alias", async () => {
   const asset = new Response("<main>readme</main>");
   const env = {ASSETS: {fetch: () => asset}};
