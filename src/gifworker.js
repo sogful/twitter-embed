@@ -65,9 +65,11 @@ async function convert(clip) {
       throw new Error("clip exceeds decoding limits");
     }
     const edge = duration <= 4 ? 360 : duration <= 8 ? 300 : 240;
-    const fps = duration <= 8 ? 12 : 10;
-    const filters = `fps=${fps},scale='min(${edge},iw)':'min(${edge},ih)':force_original_aspect_ratio=decrease,split[a][b];` +
-      "[a]palettegen=stats_mode=single[p];[b][p]paletteuse=new=1:dither=bayer";
+    const fps = Math.min(rate, duration <= 4 ? 12 : duration <= 8 ? 10 : 8);
+    const scale = `fps=${fps},scale='min(${edge},iw)':'min(${edge},ih)':force_original_aspect_ratio=decrease:flags=fast_bilinear`;
+    const filters = duration <= 4
+      ? scale + ",split[a][b];[a]fps=3,palettegen[p];[b][p]paletteuse=dither=bayer"
+      : scale + ",format=rgb8";
     const result = ffmpeg.exec("-f", "mov", "-threads", "1", "-i", "clip.mp4", "-an", "-sn",
       "-filter_complex_threads", "1", "-filter_complex", filters,
       "-loop", "0", "-fs", String(outputlimit), "clip.gif");
