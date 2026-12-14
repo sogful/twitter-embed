@@ -7,7 +7,14 @@
     "www.twitter.com",
     "mobile.twitter.com",
     "x.com.coolsite.cv",
-    "pawx.eu.cc"
+    "pawx.eu.cc",
+    "twitter.app.link",
+    "twitter.test-app.link",
+    "twitter-alternate.test-app.link",
+    "x.app.link",
+    "x-alternate.app.link",
+    "x.test-app.link",
+    "x-alternate.test-app.link"
   ],
   "reserved": [
     "about",
