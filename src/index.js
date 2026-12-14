@@ -733,13 +733,12 @@ function postOriginalUrl(tweet, id) {
 async function postPage(target, currentUrl, env) {
   const {id} = target;
   const tweet = await fetchTweet(id, env);
+  if (tweet?.__typename === "TweetTombstone" || tweet?.__typename === "TweetUnavailable" || tweet?.user?.protected) {
+    return unavailablePostResponse(tweet.notice ? tweet : normalizeTweet(tweet, id), target, currentUrl);
+  }
   if (!tweet || !(tweet.id_str || tweet.id || tweet.text || tweet.full_text)) {
     const originalUrl = xEquivalentUrl(new URL(currentUrl));
     return previewResponse(missingPreview(target, originalUrl), currentUrl, originalUrl, target.guest);
-  }
-
-  if (tweet.__typename === "TweetTombstone" || tweet.user?.protected) {
-    return unavailablePostResponse(tweet.notice ? tweet : normalizeTweet(tweet, id), target, currentUrl);
   }
 
   const conversationPromise = fetchConversation(target, tweet, env);
@@ -806,7 +805,7 @@ async function postPage(target, currentUrl, env) {
 }
 
 function unavailablePostResponse(tweet, target, currentUrl) {
-  const originalUrl = postOriginalUrl(tweet, target.id);
+  const originalUrl = xEquivalentUrl(new URL(currentUrl));
   const description = tweet?.notice?.text ?? "This tweet is unavailable.";
   const componentEmbed = postComponentEmbed(tweet, target.id, originalUrl, null, {}, target.guest);
   return htmlResponse(pageHtml({title: "Tweet on twitter", description, currentUrl, originalUrl, componentEmbed, guest: target.guest}));

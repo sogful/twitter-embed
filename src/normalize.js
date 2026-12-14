@@ -264,14 +264,42 @@ function unavailableTweet(id, notice) {
 }
 
 function unavailableNotice(tweet) {
-  if (/^protected(?:user|tweet)?$/i.test(tweet.reason ?? "")) return notices.private;
-  if (/^bouncedeleted$/i.test(tweet.reason ?? "")) return notices.rules;
+  const reason = tweet.reason ?? "";
   const text = textValue(tweet.tombstone?.text?.text ?? tweet.tombstone?.text);
-  if (/account owner limits who can view|protected account/i.test(text)) return notices.private;
-  if (/violated the (?:x|twitter) rules/i.test(text)) return notices.rules;
-  if (/^(?:deleted|deletedbyauthor|authordeleted)$/i.test(tweet.reason ?? "") ||
+  if (/^protected(?:user|tweet)?$/i.test(reason) ||
+    /account owner limits who can view|protected account/i.test(text)) return notices.private;
+  if (/^nsfwloggedout$/i.test(reason) ||
+    /(?:log|sign) in to (?:twitter|x) to view|to view this media.{0,35}(?:log|sign) in/i.test(text)) {
+    return notices["sign-in-required"];
+  }
+  if (/^(?:nsfwviewerhasnostatedage|nsfwviewerunderage|agerestricted)$/i.test(reason) ||
+    /\bage[- ]restricted\b|\bunder 18\b/i.test(text)) return notices["age-restricted"];
+  if (/\bwithheld (?:in|from)|\bcountry[- ]withheld\b/i.test(text)) return notices["country-withheld"];
+  if (/\bcopyright (?:holder|claim|complaint|report|violation)|\bdmca (?:notice|takedown)/i.test(text)) return notices.copyright;
+  if (/^suspended(?:user|account)?$/i.test(reason) ||
+    /\bsuspended account\b|\baccount (?:is|was|has been) suspended\b/i.test(text)) return notices.suspended;
+  if (/\bdeactivated account\b|\baccount (?:is|was|has been) deactivated\b/i.test(text)) return notices.deactivated;
+  if (/\b(?:blocked you|you(?:’ve|'ve| have) been blocked)\b/i.test(text)) return notices.blocked;
+  if (/\b(?:only subscribers|for subscribers only|subscriber[- ]only|exclusive to subscribers)\b/i.test(text)) {
+    return notices["subscriber-only"];
+  }
+  if (/violated the (?:x|twitter) rules/i.test(text) && /public.s interest/i.test(text)) return notices["public-interest"];
+  if (/^bouncedeleted$/i.test(reason) || /violated the (?:x|twitter) rules/i.test(text)) return notices.rules;
+  if (/^(?:deleted|deletedbyauthor|authordeleted)$/i.test(reason) ||
     /deleted by (?:the )?(?:(?:post|tweet) )?author/i.test(text)) return notices.deleted;
   return notices.unavailable;
+}
+
+function interventionNotice(pivot) {
+  const text = textValue(pivot?.text?.text ?? pivot?.text).trim();
+  if (!text) return null;
+  if (pivot.softInterventionDisplayType === "Fosnr") {
+    return {kind: "visibility-limited", text, url: notices.rules.url};
+  }
+  if (/\bmade with ai\b/i.test(text)) return notices["made-with-ai"];
+  if (/\b(?:manipulated|synthetic) media\b/i.test(text)) return notices["manipulated-media"];
+  if (/\b(?:disputed|misleading) information\b/i.test(text)) return notices["misleading-information"];
+  return null;
 }
 
 function restrictedActions(tweet) {
@@ -312,13 +340,9 @@ export function normalizeTweet(tweet, fallbackId) {
         /public.s interest/i.test(interstitial?.text?.text ?? "")) {
       normalized.notice = notices["public-interest"];
     }
-    const pivot = tweet.softInterventionPivot;
-    if (!normalized.notice && pivot?.softInterventionDisplayType === "Fosnr" && pivot.text?.text) {
-      normalized.notice = {
-        kind: "visibility-limited",
-        text: pivot.text.text,
-        url: "https://help.x.com/rules-and-policies/enforcement-options",
-      };
+    const label = interventionNotice(tweet.softInterventionPivot) ?? interventionNotice(interstitial);
+    if (label && !(label.kind === "made-with-ai" && normalized.labels?.ai_generated)) {
+      normalized.notice ??= label;
     }
     if (tweet.mediaVisibilityResults || tweet.sensitive_media_warning) normalized.possibly_sensitive = true;
     normalized.restricted_actions = [...new Set([...normalized.restricted_actions, ...restrictedActions(tweet)])];

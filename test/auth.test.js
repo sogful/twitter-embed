@@ -121,6 +121,43 @@ test("visibility wrappers retain public-interest notices and disabled actions", 
   assert.deepEqual(post.restricted_actions, ["like", "retweet", "bookmark", "reply"]);
 });
 
+test("explicit tombstones distinguish account, region, age, and subscription restrictions", () => {
+  const phrases = [
+    ["This post is from a suspended account.", "suspended"],
+    ["This post is from a deactivated account.", "deactivated"],
+    ["This post is unavailable because the author blocked you.", "blocked"],
+    ["This post has been withheld in Germany in response to a legal demand.", "country-withheld"],
+    ["This post was removed after a copyright claim.", "copyright"],
+    ["Only subscribers can see this post.", "subscriber-only"],
+    ["Age-restricted adult content.", "age-restricted"],
+    ["This post is unavailable.", "unavailable"],
+  ];
+  for (const [text, kind] of phrases) {
+    const result = normalizeTweet({__typename: "TweetTombstone", tombstone: {text: {text}}}, "123");
+    assert.equal(result.notice.kind, kind);
+    assert.equal(result.full_text, undefined);
+  }
+  for (const [reason, kind] of [["NsfwLoggedOut", "sign-in-required"], ["NsfwViewerHasNoStatedAge", "age-restricted"]]) {
+    assert.equal(normalizeTweet({__typename: "TweetUnavailable", reason}, "123").notice.kind, kind);
+  }
+});
+
+test("soft interventions preserve informational labels on visible tweets", () => {
+  for (const [text, kind] of [
+    ["Manipulated media", "manipulated-media"],
+    ["This post contains misleading information", "misleading-information"],
+    ["Made with AI", "made-with-ai"],
+  ]) {
+    const result = normalizeTweet({
+      __typename: "TweetWithVisibilityResults",
+      tweet: {rest_id: "123", legacy: {full_text: "Visible body"}},
+      softInterventionPivot: {text: {text}},
+    });
+    assert.equal(result.notice.kind, kind);
+    assert.equal(result.full_text, "Visible body");
+  }
+});
+
 test("a display range distinguishes reply context from intentional leading mentions", () => {
   const entities = {user_mentions: [
     {screen_name: "alice", indices: [0, 6]}, {screen_name: "bob", indices: [7, 11]},

@@ -421,6 +421,21 @@ test("visibility limitation and author deletion render distinct bracketed notice
     "-# \\[This tweet was deleted by the tweet author. [Learn more](https://help.x.com/rules-and-policies/notices-on-x)\\]");
 });
 
+test("protected tweets render one notice with archive links to the original URL", async (context) => {
+  context.mock.method(globalThis, "fetch", async (input) => {
+    assert.equal(new URL(input).hostname, "cdn.syndication.twimg.com");
+    return Response.json({__typename: "TweetUnavailable", reason: "Protected"});
+  });
+  const response = await handleRequest(discordRequest("https://x.com.coolsite.cv/alice/status/123?test"));
+  const {components} = getComponentEmbed(await response.text());
+  assert.deepEqual(components.map(({content}) => content), [
+    "-# You’re unable to view this post because this account owner limits who can view their posts. " +
+    "You could try checking: [Wayback Machine](https://web.archive.org/web/*/https://x.com/alice/status/123) | " +
+    "[Archive.is](https://archive.is/https://x.com/alice/status/123) | " +
+    "[Ghost Archive](https://ghostarchive.org/search?term=https%3A%2F%2Fx.com%2Falice%2Fstatus%2F123)",
+  ]);
+});
+
 test("a timeline skips a cut tweet with no usable excerpt and keeps photo-only posts", () => {
   const tweet = {
     id_str: "123", user: {screen_name: "alice"},

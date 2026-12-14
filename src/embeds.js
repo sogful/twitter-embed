@@ -495,7 +495,7 @@ function affiliationText(user) {
   return affiliation ? ` (affiliated with ${affiliation.slice("Affiliated with ".length)})` : "";
 }
 
-export function archiveText(resource, url) {
+function archiveSuggestion(url) {
   const target = safeLink(url);
   if (!target) return "";
   const page = new URL(target);
@@ -509,12 +509,21 @@ export function archiveText(resource, url) {
     linkedText("Archive.is", "https://archive.is/" + page.href),
     linkedText("Ghost Archive", "https://ghostarchive.org/search?term=" + encodeURIComponent(page.href)),
   ];
-  return smallText("This " + resource + " is unavailable. You could try checking: " + links.join(" | "));
+  return "You could try checking: " + links.join(" | ");
+}
+
+export function archiveText(resource, url) {
+  const suggestion = archiveSuggestion(url);
+  return suggestion ? smallText("This " + resource + " is unavailable. " + suggestion) : "";
 }
 
 function postTombstone(tweet, url) {
+  if (tweet.notice?.kind === "private") {
+    const message = [literalMarkdown(tweet.notice.text), archiveSuggestion(url)].filter(Boolean).join(" ");
+    return [textDisplay(smallText(message))];
+  }
   const notice = postNotice(tweet);
-  if (tweet.notice?.kind === "private" || !url) return [notice];
+  if (!url) return [notice];
   const archived = textDisplay(archiveText("tweet", url));
   return tweet.notice?.kind === "unavailable" || !tweet.notice ? [archived] : [notice, archived];
 }

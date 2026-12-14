@@ -1,8 +1,7 @@
 {
   "private": {
     "kind": "private",
-    "text": "You’re unable to view this tweet because this account owner limits who can view their tweets.",
-    "url": "https://help.x.com/rules-and-policies/notices-on-x"
+    "text": "You’re unable to view this post because this account owner limits who can view their posts."
   },
   "rules": {
     "kind": "rules",
@@ -18,6 +17,61 @@
     "kind": "public-interest",
     "text": "This Tweet violated the twitter rules. However, twitter has determined that it may be in the public’s interest for the Tweet to remain accessible.",
     "url": "https://help.x.com/rules-and-policies/public-interest"
+  },
+  "suspended": {
+    "kind": "suspended",
+    "text": "This tweet is unavailable because the author’s account was suspended.",
+    "url": "https://help.x.com/rules-and-policies/notices-on-x"
+  },
+  "deactivated": {
+    "kind": "deactivated",
+    "text": "This tweet is unavailable because the author deactivated their account.",
+    "url": "https://help.x.com/rules-and-policies/notices-on-x"
+  },
+  "blocked": {
+    "kind": "blocked",
+    "text": "This tweet is unavailable to the account requesting the preview because the author blocked that account.",
+    "url": "https://help.x.com/rules-and-policies/notices-on-x"
+  },
+  "country-withheld": {
+    "kind": "country-withheld",
+    "text": "Twitter has withheld this tweet in the region where the preview was requested.",
+    "url": "https://help.x.com/rules-and-policies/post-withheld-by-country"
+  },
+  "copyright": {
+    "kind": "copyright",
+    "text": "This tweet is unavailable due to a copyright claim.",
+    "url": "https://help.x.com/rules-and-policies/copyright-policy"
+  },
+  "sign-in-required": {
+    "kind": "sign-in-required",
+    "text": "Sign in on twitter to view this sensitive tweet.",
+    "url": "https://help.x.com/rules-and-policies/media-settings"
+  },
+  "age-restricted": {
+    "kind": "age-restricted",
+    "text": "Twitter restricts this tweet to viewers who are 18 or older and have a birth date on their profile.",
+    "url": "https://help.x.com/rules-and-policies/notices-on-x"
+  },
+  "subscriber-only": {
+    "kind": "subscriber-only",
+    "text": "Only subscribers to this account can view the full tweet.",
+    "url": "https://help.x.com/using-x/subscriptions"
+  },
+  "manipulated-media": {
+    "kind": "manipulated-media",
+    "text": "Twitter labeled this tweet as containing manipulated media.",
+    "url": "https://help.x.com/rules-and-policies/authenticity"
+  },
+  "misleading-information": {
+    "kind": "misleading-information",
+    "text": "Twitter labeled this tweet as containing disputed or misleading information.",
+    "url": "https://help.x.com/rules-and-policies/notices-on-x"
+  },
+  "made-with-ai": {
+    "kind": "made-with-ai",
+    "text": "Twitter labeled this media as made with AI.",
+    "url": "https://help.x.com/rules-and-policies/media-literacy-plan"
   },
   "unavailable": {
     "kind": "unavailable",
