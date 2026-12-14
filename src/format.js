@@ -166,6 +166,10 @@ export function isPartialPost(tweet) {
   return tweet?.text_incomplete ?? Boolean(tweet?.truncated || (tweet?.note_tweet?.id && !tweet.note_tweet.text));
 }
 
+export function squareLinkCard(card) {
+  return card?.width > 0 && card.width === card.height && card.name?.split(":").at(-1) === "summary";
+}
+
 export function formatPostText(tweet) {
   const entities = tweet?.entities ?? {};
   const resolved = tweet?.resolved_links;
@@ -187,7 +191,14 @@ export function formatPostText(tweet) {
     media.push(entity);
     return false;
   });
-  const raw = String(tweet?.full_text ?? tweet?.text ?? "");
+  let raw = String(tweet?.full_text ?? tweet?.text ?? "");
+  const card = tweet?.card_details;
+  if (!tweet?.article?.title && squareLinkCard(card)) {
+    const trailing = raw.match(/https?:\/\/[^\s<>]+(?=\s*$)/i);
+    if (trailing && [card.shortcut, card.destination].includes(trailing[0])) {
+      raw = raw.slice(0, trailing.index).trimEnd();
+    }
+  }
   if (articleIds.length) {
     for (const [url] of raw.matchAll(/https?:\/\/[^\s<>()]+/gi)) {
       if (isArticleLink(url)) media.push({url});

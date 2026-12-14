@@ -15,6 +15,7 @@ import {
   linkedText,
   literalMarkdown,
   postImage,
+  squareLinkCard,
   userBadges,
 } from "./format.js";
 import {
@@ -218,7 +219,7 @@ function postMedia(tweet, card = [], {includeFallback = true, compactVideo = fal
     const fallback = postImage({...tweet, quoting: null, ...(card.length ? {card: null, card_details: null, article: null} : {})}, true);
     if (fallback) urls.push(fallback);
   }
-  const artwork = card.flatMap((component) => component.items ?? [])
+  const artwork = card.flatMap((component) => component.items ?? (component.accessory ? [component.accessory] : []))
     .map(({media}) => new URL(media.url)).map(({origin, pathname}) => origin + pathname);
   const unique = [...new Set(urls.map((url) => safeMediaUrl(url, gifOrigin)).filter(Boolean))].filter((url) => {
     const {origin, pathname} = new URL(url);
@@ -569,7 +570,7 @@ function postBody(tweet, maxLength, url) {
 }
 
 function articleUrl(article, fallbackUrl) {
-  return /^\d{1,30}$/.test(String(article?.id)) ? "https://x.com/i/article/" + article.id : fallbackUrl;
+  return safeLink(article?.url) ?? (/^\d{1,30}$/.test(String(article?.id)) ? "https://x.com/i/article/" + article.id : fallbackUrl);
 }
 
 function limitedPostText(tweet, text, length, url) {
@@ -710,7 +711,7 @@ function postMediaTags(tweet) {
   return tags.length ? textDisplay(smallText(`${EMOJI.user} ${tags.join(", ")}`)) : null;
 }
 
-function linkCard(tweet) {
+function linkCard(tweet, limit = 280) {
   const card = tweet?.card_details;
   if (!card?.title) return [];
   const url = safeLink(tweet.resolved_links?.[card.destination] ?? card.destination);
@@ -718,9 +719,16 @@ function linkCard(tweet) {
   const image = safeMediaUrl(card.image);
   const artwork = image ? new URL(image) : null;
   if (artwork?.hostname === "pbs.twimg.com" && artwork.pathname.startsWith("/card_img/")) {
-    artwork.searchParams.set("name", "small");
+    artwork.searchParams.set("name", squareLinkCard(card) ? "144x144_2" : "small");
   }
   const domain = url ? new URL(url).hostname.replace(/^www\./, "") : "";
+  if (artwork && squareLinkCard(card)) {
+    const description = String(card.description ?? "").replace(/\s+/g, " ").trim();
+    const excerpt = limitedText(description, limit);
+    const label = excerpt === description ? excerpt : excerpt + "…";
+    return [section([smallText(domain), title, label && smallText(linkedText(label, url))].filter(Boolean).join("\n"),
+      artwork.href, undefined, hasMediaWarning(tweet))];
+  }
   return [
     artwork && mediaGallery([artwork.href], undefined, hasMediaWarning(tweet)),
     textDisplay(smallText([domain, title].filter(Boolean).join("\n"))),
@@ -818,7 +826,7 @@ export function postDetails(tweet, url = postUrl(tweet)) {
   ].filter(Boolean);
 }
 
-function fullPost(tweet, id, originalUrl, maxLength, mediaLimit, translationLength = 0, translateNote = false, gifOrigin) {
+function fullPost(tweet, id, originalUrl, maxLength, mediaLimit, translationLength = 0, translateNote = false, gifOrigin, cardLimit) {
   const shown = displayedTweet(tweet);
   const url = postUrl(tweet, id) ?? safeLink(originalUrl);
   const repost = repostText(tweet);
@@ -826,7 +834,7 @@ function fullPost(tweet, id, originalUrl, maxLength, mediaLimit, translationLeng
     return [repost && textDisplay(smallText(repost)), ...postTombstone(shown, postUrl(shown) ?? url)].filter(Boolean);
   }
   const spoiler = hasMediaWarning(shown);
-  const card = shown.article?.title ? articleComponents(shown.article, postUrl(shown) ?? url, spoiler) : linkCard(shown);
+  const card = shown.article?.title ? articleComponents(shown.article, postUrl(shown) ?? url, spoiler) : linkCard(shown, cardLimit);
   const media = postMedia(shown, card, {gifOrigin});
   return [
     repost && textDisplay(smallText(repost)),
@@ -866,7 +874,14 @@ function fitPayload(build, start, end) {
 
 export function postComponentEmbed(tweet, id, originalUrl, color, conversation = {}, guest = false, gifOrigin) {
   if (!tweet) return createPayload([textDisplay("This tweet is unavailable on twitter.")], [], color);
-  if (tweet.__typename === "TweetTombstone") return createPayload(postTombstone(tweet, originalUrl), [], color, originalUrl, guest);
+  if (tweet.__typename === "TweetTombstone") {
+    const publicArticle = tweet.publicArticle;
+    if (!publicArticle?.article) return createPayload(postTombstone(tweet, originalUrl), [], color, originalUrl, guest);
+    return createPayload([
+      postNotice(tweet),
+      ...articleComponents(publicArticle.article, originalUrl, true, 1800),
+    ], [], color, originalUrl, guest, postDetails(publicArticle));
+  }
   const shown = displayedTweet(tweet);
   const unavailable = postMediaUnavailable(shown);
   if (!tweet.user && !tweet.id_str && !tweet.id && !tweet.created_at) {
@@ -901,7 +916,7 @@ export function postComponentEmbed(tweet, id, originalUrl, color, conversation =
     const following = replies.map(compact).filter(Boolean);
     const build = (length, translated = 0, translateNote = false) => serializePayload([
       ...previous, ...fullPost(tweet, id, originalUrl, length, unavailable ? Math.max(1, mediaLimit) : mediaLimit,
-        translated, translateNote, gifOrigin),
+        translated, translateNote, gifOrigin, contextLimit * 2),
       ...(following.length ? [separator(), ...following] : []),
     ], color, guest);
     const body = fitPayload(build, Math.min(bodyLength, maxLength), bodyLength);
@@ -915,7 +930,7 @@ export function postComponentEmbed(tweet, id, originalUrl, color, conversation =
     if (previous.length) previous.shift();
     else following.pop();
     const build = (length, translated = 0, translateNote = false) => serializePayload([
-      ...previous, ...fullPost(tweet, id, originalUrl, length, 1, translated, translateNote, gifOrigin),
+      ...previous, ...fullPost(tweet, id, originalUrl, length, 1, translated, translateNote, gifOrigin, 70),
       ...(following.length ? [separator(), ...following] : []),
     ], color, guest);
     const body = fitPayload(build, Math.min(bodyLength, 320), bodyLength);

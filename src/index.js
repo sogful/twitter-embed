@@ -26,6 +26,7 @@ import {applyPostTranslation, defaultPostTranslation} from "./translations.js";
 import { unfurlPreviewLinks } from "./unfurl.js";
 import { metadataPreview, missingPreview, specializedPreview, unavailablePreview } from "./pages.js";
 import {applyPostSupplement, supplementPost} from "./postfallback.js";
+import {pageMetadataFromHtml, readPublicArticle, readPublicSpace} from "./publicpages.js";
 import {
   dominantColorFromImage,
   postDescription,
@@ -194,35 +195,6 @@ export function parseSyndicationProfile(html) {
   };
 }
 
-function htmlAttribute(tag, name) {
-  const match = tag.match(
-    new RegExp(`\\b${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, "i"),
-  );
-  return match?.[1] ?? match?.[2] ?? match?.[3] ?? null;
-}
-
-function decodeHtmlEntities(value) {
-  return value.replace(/&(?:amp|quot|apos|#39|lt|gt);|&#(?:x[\da-f]+|\d+);/gi, (entity) => {
-    const named = {
-      "&amp;": "&",
-      "&quot;": '"',
-      "&apos;": "'",
-      "&#39;": "'",
-      "&lt;": "<",
-      "&gt;": ">",
-    };
-    const replacement = named[entity.toLowerCase()];
-    if (replacement) return replacement;
-
-    const numeric = entity.match(/^&#(x[\da-f]+|\d+);$/i)?.[1];
-    if (!numeric) return entity;
-    const codePoint = numeric[0].toLowerCase() === "x"
-      ? Number.parseInt(numeric.slice(1), 16)
-      : Number.parseInt(numeric, 10);
-    return codePoint <= 0x10ffff ? String.fromCodePoint(codePoint) : entity;
-  });
-}
-
 function normalizeMonthYear(value) {
   const match = value?.match(/^([A-Za-z]+)\s+(\d{4})$/);
   if (!match) return value;
@@ -301,20 +273,6 @@ function xProfileData(html, username) {
 }
 
 /*//////////////////////////////////////////////////////////////////////*/
-
-function pageMetadataFromHtml(html) {
-  const metadata = new Map();
-  for (const match of html.matchAll(/<meta\b[^>]*>/gi)) {
-    const tag = match[0];
-    const key = (htmlAttribute(tag, "property") ?? htmlAttribute(tag, "name"))?.toLowerCase();
-    const value = htmlAttribute(tag, "content");
-    if (key && value !== null && !metadata.has(key)) {
-      metadata.set(key, decodeHtmlEntities(value));
-    }
-  }
-
-  return metadata;
-}
 
 async function fetchPageMetadata(originalUrl) {
   let url = new URL(originalUrl);
@@ -810,8 +768,19 @@ async function postPage(target, currentUrl, env) {
   );
 }
 
-function unavailablePostResponse(tweet, target, currentUrl) {
+async function unavailablePostResponse(tweet, target, currentUrl) {
   const originalUrl = xEquivalentUrl(new URL(currentUrl));
+  if (["unavailable", "age-restricted", "sign-in-required"].includes(tweet?.notice?.kind) &&
+    /^https:\/\/x\.com\/(?!i\/)[a-z\d_]{1,15}\/status(?:es)?\//i.test(originalUrl)) {
+    const publicArticle = await readPublicArticle(originalUrl, target.id, fetchFromX);
+    if (publicArticle) {
+      const metadata = tweet.notice.kind === "unavailable" ? await fetchPageMetadata(originalUrl) : null;
+      const notice = metadata?.description
+        ? normalizeTweet({__typename: "TweetTombstone", tombstone: {text: metadata.description}}, target.id).notice
+        : tweet.notice;
+      tweet = {...tweet, notice, publicArticle};
+    }
+  }
   const description = tweet?.notice?.text ?? "This tweet is unavailable.";
   const componentEmbed = postComponentEmbed(tweet, target.id, originalUrl, null, {}, target.guest);
   return htmlResponse(pageHtml({title: "Tweet on twitter", description, currentUrl, originalUrl, componentEmbed, guest: target.guest}));
@@ -868,7 +837,11 @@ async function specializedPage(target, currentUrl, originalUrl, env) {
       return null;
     }
   };
-  const preview = await specializedPreview({...target, originalUrl}, {readQuery, readTweet, pageMetadata, readHistory, readProfile, readContact});
+  const readArticle = (url, id) => readPublicArticle(url, id, fetchFromX);
+  const readSpace = (id) => readPublicSpace(id, fetchFromX);
+  const preview = await specializedPreview({...target, originalUrl}, {
+    readQuery, readTweet, readArticle, readSpace, pageMetadata, readHistory, readProfile, readContact,
+  });
   const fallback = preview ?? metadataPreview(await pageMetadata(), target, originalUrl) ?? unavailablePreview(target, originalUrl);
   return previewResponse(fallback, currentUrl, originalUrl, target.guest);
 }

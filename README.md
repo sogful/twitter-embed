@@ -21,6 +21,8 @@ a cloudflare worker that provides overly formatted (component v2) twitter embeds
   </sup>
 - articles<br>
   <sup>/i/article/``id`` or a tweet linking to an article</sup>
+- spaces<br>
+  <sup>/i/spaces/``id``</sup>
 - accounts<br>
   <sup>
   /``user``, /@``user``, /i/user/``id`` <br>

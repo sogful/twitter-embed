@@ -19,6 +19,7 @@ import {
 } from "./embeds.js";
 import {EMOJI, emspace, cleanLocation, formatCount, formatDate, formatTextWithEntities, hasMediaWarning, linkedText, literalMarkdown, userBadges} from "./format.js";
 import {mergeArticle, normalizeAbout, normalizeArticle, normalizeSpotlights, normalizeUser, timelineTweets} from "./normalize.js";
+import {fillPostCounts} from "./postfallback.js";
 import {profileImage} from "./profile.js";
 import {mediaTimelineTweets} from "./timelines.js";
 
@@ -71,6 +72,7 @@ export function missingPreview(target, originalUrl) {
     list: "list",
     community: "community",
     article: "article",
+    space: "Space",
     "chat-invite": "chat invite",
   }[target?.type];
   if (resource && originalUrl) {
@@ -415,17 +417,26 @@ async function userlist({tab, id, username}, readQuery) {
 
 /*//////////////////////////////////////////////////////////////////////*/
 
-async function articlepreview(target, readQuery, readTweet) {
+async function articlepreview(target, readQuery, readTweet, readArticle) {
   const data = await readQuery("ArticleByEntityIdQuery", {articleEntityId: target.id});
   const entity = data?.article_result_by_rest_id?.result;
   const backer = entity?.metadata?.tweet_results;
   const tweetId = backer?.rest_id ?? backer?.result?.rest_id;
-  const tweet = await readTweet(/^\d{1,30}$/.test(tweetId ?? "") ? tweetId : target.id);
-  if (tweet?.__typename === "TweetTombstone" || tweet?.user?.protected) return null;
+  const id = /^\d{1,30}$/.test(tweetId ?? "") ? tweetId : target.id;
+  let tweet = await readTweet(id);
+  if (tweet?.user?.protected || tweet?.notice?.kind === "private") return null;
+  if (!tweet?.article?.image || !tweet.article.text) {
+    const publicTweet = await readArticle?.(target.originalUrl, id);
+    if (publicTweet && (!tweet || tweet.__typename === "TweetTombstone")) tweet = publicTweet;
+    else if (publicTweet) {
+      fillPostCounts(tweet, publicTweet);
+      tweet.article = mergeArticle(tweet.article, publicTweet.article);
+    }
+  }
   const article = mergeArticle(normalizeArticle(entity), tweet?.article);
   if (!article) return null;
   const spoiler = hasMediaWarning(tweet);
-  const url = /^\d{1,30}$/.test(article.id ?? "") ? "https://x.com/i/article/" + article.id : target.originalUrl;
+  const url = article.url ?? (/^\d{1,30}$/.test(article.id ?? "") ? "https://x.com/i/article/" + article.id : target.originalUrl);
   return {
     ...preview(article.title, article.preview || article.text, spoiler ? null : article.image,
       articleComponents(article, url, spoiler, 2400)),
@@ -434,10 +445,43 @@ async function articlepreview(target, readQuery, readTweet) {
   };
 }
 
-export async function specializedPreview(target, {readQuery, readTweet, pageMetadata, readHistory, readProfile, readContact}) {
+function spacetime(value) {
+  if (value == null || value === "") return NaN;
+  return /^\d+$/.test(String(value)) ? Number(value) : Date.parse(value);
+}
+
+async function spacepreview(target, readSpace) {
+  const space = await readSpace(target.id);
+  if (!space?.title || space.disallow_join || space.is_employee_only) return null;
+  const title = value(space.title);
+  const host = normalizeUser(space.creator_results?.result);
+  const start = spacetime(space.started_at ?? space.start ?? space.scheduled_start);
+  const end = spacetime(space.ended_at);
+  const duration = Math.floor((end - start) / 1000);
+  const hours = Math.floor(duration / 3600);
+  const minutes = Math.floor(duration / 60) % 60;
+  const seconds = String(duration % 60).padStart(2, "0");
+  const clock = duration >= 0
+    ? hours ? `${hours}:${String(minutes).padStart(2, "0")}:${seconds}` : `${minutes}:${seconds}`
+    : space.state === "Running" ? "Live" : "";
+  const count = space.total_live_listeners ?? space.participant_count;
+  const listeners = count != null && Number.isSafeInteger(Number(count))
+    ? new Intl.NumberFormat("en").format(count) + " tuned in" : "";
+  const date = formatDate(start, {month: "short", day: "numeric"});
+  const description = [listeners, date, clock].filter(Boolean).join(" · ");
+  return preview(title, description, null, [textDisplay([
+    host?.name && smallText(`**${markdownLabel(host.name)}**`),
+    `**${markdownLabel(title)}**`,
+    description,
+  ].filter(Boolean).join("\n"))]);
+}
+
+export async function specializedPreview(target, {readQuery, readTweet, readArticle, readSpace, pageMetadata, readHistory, readProfile, readContact}) {
   switch (target.type) {
     case "article":
-      return articlepreview(target, readQuery, readTweet);
+      return articlepreview(target, readQuery, readTweet, readArticle);
+    case "space":
+      return spacepreview(target, readSpace);
     case "conferences":
     case "branded-likes":
       return flaggedpage(target.type);

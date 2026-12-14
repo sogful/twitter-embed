@@ -121,6 +121,8 @@ function parseXUrl(url) {
   }
 
   if (first?.toLowerCase() === "i") {
+    if (section === "spaces" && /^1[a-z0-9]{12,24}$/i.test(third ?? "") &&
+      (!tab || tab === "peek") && !fifth) return {type: "space", id: third};
     if (section === "conferences-test" && !third) return {type: "conferences"};
     if (section === "branded_likes_preview" && !third) return {type: "branded-likes"};
     if (section === "user" && basic?.userId && !fifth) {

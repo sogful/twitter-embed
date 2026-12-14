@@ -10,58 +10,56 @@ function textValue(value) {
 
 /*//////////////////////////////////////////////////////////////////////*/
 
-function bindingValues(card) {
-  const values = {};
-  for (const binding of card?.legacy?.binding_values ?? card?.binding_values ?? []) {
-    const value = binding.value ?? {};
-    values[binding.key] =
-      value.string_value ??
-      value.image_value?.url ??
-      value.boolean_value ??
-      value.user_value?.id_str ??
-      null;
-  }
-  return values;
+function cardBindings(card) {
+  const values = card?.legacy?.binding_values ?? card?.binding_values ?? {};
+  return Array.isArray(values) ? Object.fromEntries(values.map(({key, value}) => [key, value])) : values;
 }
 
 function parsePoll(card) {
   const name = card?.legacy?.name || card?.name || "";
   const match = name.match(/^poll(\d)choice/);
   if (!match) return null;
-  const values = bindingValues(card);
+  const values = cardBindings(card);
   const choices = [];
   for (let index = 1; index <= Number(match[1]); index += 1) {
-    const label = values[`choice${index}_label`];
+    const label = values[`choice${index}_label`]?.string_value;
     if (!label) continue;
-    choices.push({ label, count: Number(values[`choice${index}_count`] ?? 0) });
+    choices.push({ label, count: Number(values[`choice${index}_count`]?.string_value ?? 0) });
   }
   return choices.length
     ? {
         choices,
-        ends_at: values.end_datetime_utc || null,
-        counts_are_final: values.counts_are_final === true,
+        ends_at: values.end_datetime_utc?.string_value || null,
+        counts_are_final: values.counts_are_final?.boolean_value === true,
       }
     : null;
 }
 
-function parseCard(card) {
+function parseCard(card, entities) {
   if (!card) return null;
-  const values = bindingValues(card);
+  const values = cardBindings(card);
   const image =
-    values.thumbnail_image_original ??
-    values.photo_image_full_size_original ??
-    values.player_image_original ??
-    values.summary_photo_image_original ??
-    values.thumbnail_image ??
+    values.thumbnail_image_original?.image_value ??
+    values.photo_image_full_size_original?.image_value ??
+    values.player_image_original?.image_value ??
+    values.summary_photo_image_original?.image_value ??
+    values.thumbnail_image?.image_value ??
     null;
-  const destination = values.website_dest_url ?? values.website_url ?? values.card_url ?? null;
-  const title = values.title ?? null;
+  const shortcut = values.card_url?.string_value ?? card.legacy?.url ?? card.url;
+  const link = entities?.find((entity) => entity.url === shortcut);
+  const destination = values.website_dest_url?.string_value ?? values.website_url?.string_value ??
+    link?.unwound_url ?? link?.expanded_url ?? shortcut ?? null;
+  const title = values.title?.string_value ?? null;
   if (!title && !image && !destination) return null;
   return {
     title,
-    description: values.description ?? null,
-    domain: values.vanity_url ?? values.domain ?? null,
-    image,
+    description: values.description?.string_value ?? null,
+    domain: values.vanity_url?.string_value ?? values.domain?.string_value ?? null,
+    image: image?.url ?? null,
+    width: image?.width,
+    height: image?.height,
+    shortcut,
+    name: card.legacy?.name ?? card.name,
     destination,
   };
 }
@@ -274,12 +272,12 @@ function unavailableNotice(tweet) {
   const text = textValue(tweet.tombstone?.text?.text ?? tweet.tombstone?.text);
   if (/^protected(?:user|tweet)?$/i.test(reason) ||
     /account owner limits who can view|protected account/i.test(text)) return notices.private;
+  if (/^(?:nsfwviewerhasnostatedage|nsfwviewerunderage|agerestricted)$/i.test(reason) ||
+    /\bage[- ]restricted\b|\bunder 18\b/i.test(text)) return notices["age-restricted"];
   if (/^nsfwloggedout$/i.test(reason) ||
     /(?:log|sign) in to (?:twitter|x) to view|to view this media.{0,35}(?:log|sign) in/i.test(text)) {
     return notices["sign-in-required"];
   }
-  if (/^(?:nsfwviewerhasnostatedage|nsfwviewerunderage|agerestricted)$/i.test(reason) ||
-    /\bage[- ]restricted\b|\bunder 18\b/i.test(text)) return notices["age-restricted"];
   if (/\bwithheld (?:in|from)|\bcountry[- ]withheld\b/i.test(text)) return notices["country-withheld"];
   if (/\bcopyright (?:holder|claim|complaint|report|violation)|\bdmca (?:notice|takedown)/i.test(text)) return notices.copyright;
   if (/^suspended(?:user|account)?$/i.test(reason) ||
@@ -327,13 +325,14 @@ export function normalizeArticle(article) {
   const title = textValue(article?.title ?? article?.content_state?.title);
   if (!title) return null;
   const blocks = article.content_state?.blocks ?? article.content?.blocks;
-  const text = Array.isArray(blocks) ? blocks.map((block) => textValue(block?.text)).filter(Boolean).join("\n\n") : "";
+  const text = textValue(article.plain_text) ||
+    (Array.isArray(blocks) ? blocks.map((block) => textValue(block?.text)).filter(Boolean).join("\n\n") : "");
   return {
     id: article.rest_id ?? article.id,
     title,
     preview: textValue(article.preview_text),
     text,
-    image: article.cover_media?.media_info?.original_img_url,
+    image: (article.cover_media ?? article.cover_media_results?.result)?.media_info?.original_img_url,
   };
 }
 
@@ -346,6 +345,7 @@ export function mergeArticle(article, fallback) {
     preview: article.preview || fallback.preview,
     text: article.text || fallback.text,
     image: article.image || fallback.image,
+    url: article.url || fallback.url,
   };
 }
 
@@ -368,6 +368,10 @@ export function normalizeSyndicationTweet(tweet, id) {
     return normalizeTweet(tweet, id);
   }
   if (tweet.article) tweet.article = normalizeArticle(tweet.article);
+  if (tweet.card) {
+    tweet.poll ??= parsePoll(tweet.card);
+    if (!tweet.poll) tweet.card_details ??= parseCard(tweet.card, tweet.entities?.urls);
+  }
   if (tweet.reply_count == null && Number.isSafeInteger(tweet.conversation_count)) {
     tweet.reply_count = tweet.conversation_count;
   }
@@ -446,7 +450,7 @@ export function normalizeTweet(tweet, fallbackId) {
   const retweeted = legacy.retweeted_status_results?.result ?? legacy.retweeted_status_result?.result ??
     tweet.retweeted_status_results?.result ?? tweet.retweeted_status_result?.result ?? tweet.retweeted_tweet_results?.result;
   const article = tweet.article?.article_results?.result ?? tweet.article;
-  const card = parseCard(tweet.card);
+  const card = parseCard(tweet.card, legacy.entities?.urls ?? tweet.url_entities);
   const notePivot = tweet.birdwatch_pivot;
   const groktranslation = tweet.grok_translated_post_with_availability;
   const groknote = notePivot?.note?.grok_translated_community_note_with_availability;

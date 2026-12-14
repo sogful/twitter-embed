@@ -8,7 +8,8 @@ import {
   profileComponentEmbed,
 } from "../src/embeds.js";
 import { handleRequest, parseSyndicationProfile, resolveTarget } from "../src/index.js";
-import { normalizeTweet, normalizeUser, profilePageIdentity, profilePageTweets } from "../src/normalize.js";
+import { normalizeSyndicationTweet, normalizeTweet, normalizeUser, profilePageIdentity, profilePageTweets } from "../src/normalize.js";
+import {parsePublicArticle} from "../src/publicpages.js";
 import { specializedPreview } from "../src/pages.js";
 import { fillCommunityNames } from "../src/communities.js";
 
@@ -631,6 +632,51 @@ test("link card previews put the gallery before the domain and linked title", ()
   assert.equal(component.components[gallery].items[0].media.url, "https://pbs.twimg.com/card_img/123/art?format=jpg&name=small");
   assert.equal(component.components[gallery + 1].content, "-# discord.com\n-# [Discord - A_link.example!](https://discord.com/invite/utdr)");
   assert.match(component.components[0].content, /Discord: https:\/\/discord\.com\/invite\/utdr/);
+});
+
+test("spaces display the host, title, audience, date and duration", async () => {
+  const id = "1OwxWwQOPlNxQ";
+  const route = target("https://x.com/i/spaces/" + id);
+  assert.deepEqual(route, {type: "space", id});
+  const start = Date.parse("2026-12-14T20:00:00Z");
+  const result = await specializedPreview(route, {readSpace: () => ({
+    title: "CloverIsJustice Space", start, ended_at: String(start + 5243000),
+    total_live_listeners: 887, creator_results: {result: {core: {name: "💛Clover💛"}}},
+  })});
+  assert.equal(result.required[0].content, "-# **💛Clover💛**\n**CloverIsJustice Space**\n887 tuned in · Dec 14 · 1:27:23");
+});
+
+test("public article records preserve the page cover and publishing tweet stats", () => {
+  const raw = {data: {tweet_result_by_rest_id: {rest_id: "456", result: {
+    rest_id: "456", counts: {favorite_count: 8}, article: {article_results: {result: {
+      rest_id: "123", title: "Article", plain_text: "Body",
+      cover_media_results: {result: {media_info: {original_img_url: "https://pbs.twimg.com/media/cover.jpg"}}},
+    }}},
+  }}}};
+  const html = "value:" + JSON.stringify(JSON.stringify(raw));
+  const tweet = parsePublicArticle(html, "456");
+  assert.equal(tweet.article.text, "Body");
+  assert.equal(tweet.article.image, "https://pbs.twimg.com/media/cover.jpg");
+  assert.equal(tweet.favorite_count, 8);
+  assert.equal(parsePublicArticle(html, "999"), null);
+});
+
+test("square summary cards consume only the final matching tweet link", () => {
+  const shortcut = "https://t.co/abcd";
+  const url = "https://www.twitch.tv/alice";
+  const tweet = normalizeSyndicationTweet({
+    id_str: "456", text: "Watch live\n" + shortcut + "\n" + shortcut,
+    entities: {urls: [{url: shortcut, expanded_url: url}]},
+    card: {name: "summary", url: shortcut, binding_values: {
+      title: {string_value: "Alice on Twitch"}, description: {string_value: "I stream."},
+      thumbnail_image: {image_value: {url: "https://pbs.twimg.com/media/card.png", width: 144, height: 144}},
+    }},
+  });
+  const {components} = JSON.parse(postComponentEmbed(tweet, "456", "https://x.com/i/status/456")).component;
+  assert.equal(components[0].content.split(url).length - 1, 1);
+  const card = components.find(({accessory}) => accessory?.media.url.includes("card.png"));
+  assert.equal(card.components[0].content, "-# twitch.tv\n[Alice on Twitch](" + url + ")\n-# [I stream.](" + url + ")");
+  assert.ok(!components.some(({type}) => type === 12));
 });
 
 test("standalone article links use the referenced post to build the preview", async () => {
