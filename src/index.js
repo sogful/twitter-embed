@@ -23,7 +23,7 @@ import {fillPublicProfileReplies, profileTimeline} from "./timelines.js";
 import {applyPostTranslation, defaultPostTranslation} from "./translations.js";
 import { unfurlPreviewLinks } from "./unfurl.js";
 import { metadataPreview, missingPreview, specializedPreview, unavailablePreview } from "./pages.js";
-import {supplementPost} from "./postfallback.js";
+import {applyPostSupplement, supplementPost} from "./postfallback.js";
 import {
   dominantColorFromImage,
   postDescription,
@@ -680,23 +680,26 @@ async function profilePage(target, currentUrl, env) {
   const user = profile.user;
   if (!user) throw new UpstreamError("twitter did not return this profile", 404);
   if (user.protected) profile.tweets = [];
-  await fillPublicProfileReplies(profile, target.tab);
+  const replies = fillPublicProfileReplies(profile, target.tab);
   const affiliations = user.affiliations?.length === 1 && user.screen_name
     ? fetchXProfilePage({username: user.screen_name}).then(({user: publicuser}) =>
       affiliationHandles(user.affiliations, publicuser?.affiliations)).catch(() => user.affiliations)
     : user.affiliations;
-  const [handles] = await Promise.all([
-    affiliations, unfurlPreviewLinks(profile), fillCommunityNames(profile.tweets ?? [], communityQuery(env)),
+  const media = target.tab === "media";
+  const banner = profileBanner(user);
+  const [handles, color] = await Promise.all([
+    affiliations, fetchBannerColor(banner),
+    media ? unfurlPreviewLinks(user, profile.locationSpotlight, profile.communities) : replies.then(() => Promise.all([
+      unfurlPreviewLinks(profile), fillCommunityNames(profile.tweets ?? [], communityQuery(env)),
+    ])),
   ]);
   if (handles?.length) user.affiliations = handles;
   const username = user?.screen_name ?? target.username;
   const title = profileTitle(user, username, target.userId);
   const description =
-    profileDescription(user, profile.tweets) ||
+    profileDescription(user, media ? [] : profile.tweets) ||
     (username ? `No public profile details were returned for @${username}.` : "No public profile details were returned.");
-  const banner = profileBanner(user);
   const avatar = profileImage(user);
-  const color = await fetchBannerColor(banner);
   const base = originalProfileUrl(target, user);
   const originalUrl = target.tab === "replies" || target.tab === "media" ? base + "/" + target.tab : base;
   const componentEmbed = profileComponentEmbed(profile, target, color);
@@ -739,6 +742,8 @@ async function postPage(target, currentUrl, env) {
   }
 
   const conversationPromise = fetchConversation(target, tweet, env);
+  const source = tweet.retweeting ?? tweet;
+  const earlySupplement = supplementPost(source, fetchFromX, TWEET_MAX_BYTES);
 
   let authorProfile = null;
   const username = normalizedUsername(tweet.user?.screen_name);
@@ -765,8 +770,9 @@ async function postPage(target, currentUrl, env) {
   const shown = enrichedTweet.retweeting ?? enrichedTweet;
   const [stock] = await Promise.all([
     fetchStock(enrichedTweet, env),
-    supplementPost(shown, fetchFromX, TWEET_MAX_BYTES).then((fields) => {
-      Object.assign(shown, fields);
+    ((shown.id_str ?? shown.id) === (source.id_str ?? source.id)
+      ? earlySupplement : supplementPost(shown, fetchFromX, TWEET_MAX_BYTES)).then((fields) => {
+      applyPostSupplement(shown, fields);
       return unfurlPreviewLinks(enrichedTweet, conversation.ancestors, conversation.replies);
     }),
     target.language && applyPostTranslation(shown, id, target.language, loadSessions(env)),
@@ -821,7 +827,7 @@ async function specializedPage(target, currentUrl, originalUrl, env) {
     if (!sessions.length) return null;
     try {
       const data = await graphql(sessions, query, variables);
-      await unfurlPreviewLinks(data);
+      if (query !== "communityTimelineMediaQuery") await unfurlPreviewLinks(data);
       return data;
     } catch {
       return null;

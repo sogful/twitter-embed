@@ -56,11 +56,22 @@ async function publicRecord(id, read, maxBytes) {
 
 /*//////////////////////////////////////////////////////////////////////*/
 
+function missingCount(tweet, field, name) {
+  return tweet[field] == null && tweet.stats?.[name] == null && (name !== "views" || tweet.views?.count == null);
+}
+
+export function applyPostSupplement(tweet, fields) {
+  const partial = isPartialPost(tweet);
+  for (const [field, value] of Object.entries(fields)) {
+    const count = countfields[field];
+    if (count ? missingCount(tweet, field, count) : partial) tweet[field] = value;
+  }
+}
+
 export async function supplementPost(tweet, read, maxBytes) {
   const id = String(tweet.id_str ?? tweet.id ?? "");
   if (!/^\d{1,30}$/.test(id) || tweet.__typename === "TweetTombstone" || tweet.user?.protected) return {};
-  const fields = Object.entries(countfields).filter(([field, name]) => tweet[field] == null &&
-    tweet.stats?.[name] == null && (name !== "views" || tweet.views?.count == null));
+  const fields = Object.entries(countfields).filter(([field, name]) => missingCount(tweet, field, name));
   const partial = isPartialPost(tweet);
   if (!fields.length && !partial) return {};
 

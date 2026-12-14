@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {postComponentEmbed} from "../src/embeds.js";
-import {supplementPost} from "../src/postfallback.js";
+import {applyPostSupplement, supplementPost} from "../src/postfallback.js";
 
 const tweet = {
   id_str: "123",
@@ -29,6 +29,15 @@ test("the full note from the public tweet page replaces a syndication excerpt", 
   const rendered = headline({...tweet, ...data});
   assert.ok(rendered.includes(text));
   assert.ok(!rendered.includes("Show more"));
+});
+
+test("a supplement in flight preserves full text and counts returned by the conversation", () => {
+  const current = {text: "Full conversation text", text_incomplete: false, reply_count: 2, views: {count: "740"}};
+  applyPostSupplement(current, {
+    text: "Other text", text_incomplete: false, reply_count: 1, view_count: 100, retweet_count: 3,
+  });
+  assert.deepEqual(current, {text: "Full conversation text", text_incomplete: false, reply_count: 2,
+    views: {count: "740"}, retweet_count: 3});
 });
 
 test("an external note can fill the gap, and an unresolved excerpt always links to show more", async () => {
