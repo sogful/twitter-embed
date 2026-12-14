@@ -40,21 +40,19 @@ a cloudflare worker that provides overly formatted (component v2) twitter embeds
 - other web intents<br>
   <sup>/intent/tweet *or* /share, /intent/tweet?in_reply_to=``id``, /intent/retweet?tweet_id=``id``, /intent/like?tweet_id=``id``, /intent/user *or* /intent/follow (screen_name/user_id)</sup>
 
-profile, list and community links show their details and tweet previews when space allows. tweets show the original text first and include a translation when it fits. a language suffix shows the translation on its own. <br>
-append /nitter, ?nitter, /guest, /anon or /anonymous to use nitter for the redirect and twitter links
+profile, list and community links show their details and tweet previews when discord's embed size limit allows.<br>
+append /nitter or ?nitter to make all links accessible without login!
 
 ### setting up scraping
 
 it's relatively easy, add an object with auth_token and ct0 for each twitter session you add in ``.env``'s X_SESSIONS, make sure to separate entries with commas. preferably use suspended or throwaway accounts. this is morally correct as it's twitter <br>
 <sup>set the value as the worker secret X_SESSIONS for prod</sup>
+<br><br>
+for username history in /about, in ``.env`` set MEMORY_LOL_TOKEN to your [memory.lol](https://memory.lol/) google_token cookie <br>
 <br>
+for gif conversion, deploy `npx wrangler deploy --config wrangler.gif.toml` and set `GIF_CONVERTER_ORIGIN` in the embed worker to the converter's public https origin.<br>
+if the converter fails for one reason or another it'll fallback to twitter's crappy mp4s
 
-for username history on /about, in ``.env`` set MEMORY_LOL_TOKEN to your [memory.lol](https://memory.lol/) google_token cookie <br>
-
-for GIF conversion on Cloudflare, deploy `npx wrangler deploy --config wrangler.gif.toml` and set `GIF_CONVERTER_ORIGIN` in the embed worker to the converter's public HTTPS origin. the converter caches GIFs. the embed worker falls back to twitter's MP4 if the clip exceeds conversion limits or Cloudflare stops the conversion.
-
-to run the converter on your own host, use `python scripts/gif.py` with FFmpeg installed and serve it behind an HTTPS reverse proxy. leave `GIF_CONVERTER_ORIGIN` empty to use twitter's original MP4.
-<sup>and the same as a worker secret in prod</sup>
 <br>
 to deploy:
 
