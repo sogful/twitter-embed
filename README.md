@@ -1,7 +1,6 @@
 <p align="center">
 <img src="assets/logo.svg" width="200">
-<h1 align="center">twitter embeds enhanced</h1>
-<a href="https://github.com/sogful/twitter-embed"><p align="center"><sup>@sogful/twitter-embed</sup></p></a>
+<h1 align="center"><a href="https://github.com/sogful/twitter-embed">twitter embeds enhanced</a></h1>
 </p>
 
 a cloudflare worker that provides overly formatted (component v2) twitter embeds for discord. i made it a bit too cluttered though <img src="assets/lol.webp" width="18" align="center">
