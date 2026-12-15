@@ -11,12 +11,12 @@ import {
   markdownLabel,
   mediaGallery,
   section,
+  sectionwith,
   separator,
   showMore,
   smallText,
   textDisplay,
   timelineMediaGallery,
-  titleAction,
 } from "./embeds.js";
 import {EMOJI, emspace, cleanLocation, decodeEntities, formatCount, formatDate, formatTextWithEntities, hasMediaWarning, linkedText, literalMarkdown, userBadges} from "./format.js";
 import {mergeArticle, normalizeAbout, normalizeArticle, normalizeSpotlights, normalizeUser, timelineTweets} from "../twitter/normalize.js";
@@ -67,8 +67,8 @@ function tweetpreviews(posts, options = {}) {
   })).filter(Boolean).map((post, index) => index === 0 ? [separator(), post] : post);
 }
 
-function pageheading(depth, title, description, action = "") {
-  return textDisplay(["#".repeat(depth) + " " + markdownLabel(title) + action, description].filter(Boolean).join("\n"));
+function pageheading(depth, title, description, button) {
+  return sectionwith(["#".repeat(depth) + " " + markdownLabel(title), description].filter(Boolean).join("\n"), button);
 }
 
 export function missingPreview(target, originalUrl) {
@@ -138,12 +138,12 @@ async function chatpreview(target, pageMetadata) {
     ? `${inviter} has invited you to join ${name}`
     : value(data?.description) || value(data?.welcomeMessage) || "Join the group chat on twitter.";
   const lines = [
-    `## ${EMOJI.joinchat} ` + markdownLabel(name) + titleAction("Join Chat", target.originalUrl),
+    `## ${EMOJI.joinchat} ` + markdownLabel(name),
     members !== null && `-# ${members} ${members === "1" ? "member" : "members"}`,
     "-# " + description,
   ].filter(Boolean);
   return preview(name, description, data?.image, [
-    textDisplay(lines.join("\n")),
+    sectionwith(lines.join("\n"), linkButton("Join Chat", target.originalUrl)),
   ]);
 }
 
@@ -263,9 +263,12 @@ function listusers(title, users, {join, admin, moderators = new Set(), showbio =
     const details = limitedText(bio, 75, "https://x.com/" + username);
     return showbio && rawbio ? `${identity}\n${smallText(details)}` : identity;
   });
-  return {...preview(title, entries.length ? entries.join("\n") : "No users to display.", null, [
-    textDisplay([`### ${title}${titleAction("Join Community", join)}`, ...entries].join("\n")),
-  ]), footer: entries.length ? [showMore(originalUrl)] : []};
+  const heading = `### ${title}`;
+  const required = join
+    ? [sectionwith(heading, linkButton("Join Community", join)), entries.length && textDisplay(entries.join("\n"))]
+    : [textDisplay([heading, ...entries].join("\n"))];
+  return {...preview(title, entries.length ? entries.join("\n") : "No users to display.", null, required),
+    footer: entries.length ? [showMore(originalUrl)] : []};
 }
 
 /*//////////////////////////////////////////////////////////////////////*/
@@ -349,7 +352,7 @@ async function communitypreview({id, tab, gifOrigin, originalUrl}, readQuery) {
   const description = formatTextWithEntities(value(community.description ?? community.core?.description), {}, {}, true);
   const image = banner(community);
   const members = countlabel(community.member_count, "Member", `https://x.com/i/communities/${id}/members`);
-  const heading = pageheading(2, title, [description, members && "-# " + members].filter(Boolean).join("\n"), titleAction("Join", join));
+  const heading = pageheading(2, title, [description, members && "-# " + members].filter(Boolean).join("\n"), linkButton("Join", join));
   if (tab === "media") {
     const tweets = await mediaTimelineTweets([[query, body]], readQuery, {...params, count: 20});
     const gallery = timelineMediaGallery(tweets, undefined, gifOrigin);

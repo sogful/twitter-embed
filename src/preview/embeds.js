@@ -59,20 +59,17 @@ export function textDisplay(content) {
 }
 
 export function section(content, imageUrl, imageDescription, spoiler = false) {
-  if (!safeLink(imageUrl)) return textDisplay(content);
-  const component = {
-    type: 9,
-    components: [textDisplay(content)],
-  };
-  if (imageUrl) {
-    component.accessory = {
-      type: 11,
-      media: { url: imageUrl },
-      ...(imageDescription ? { description: imageDescription } : {}),
-      ...(spoiler ? {spoiler} : {}),
-    };
-  }
-  return component;
+  return sectionwith(content, safeLink(imageUrl) && {
+    type: 11,
+    media: {url: imageUrl},
+    ...(imageDescription ? {description: imageDescription} : {}),
+    ...(spoiler ? {spoiler} : {}),
+  });
+}
+
+export function sectionwith(content, accessory) {
+  const text = textDisplay(content);
+  return accessory ? {type: 9, components: [text], accessory} : text;
 }
 
 const gallerylimit = 9;
@@ -270,16 +267,16 @@ function profileHeader(user, target) {
   ];
   const availableBadges = userBadges(user);
   const badges = profileBadgeOrder.filter((badge) => availableBadges.includes(badge));
-  const lines = [`### ${markdownLabel(name)}${badges.length ? ` ${badges.join(" ")}` : ""}`];
+  const heading = `### ${markdownLabel(name)}${badges.length ? ` ${badges.join(" ")}` : ""}`;
+  const identity = [];
   if (username && /^[A-Za-z0-9_]{1,15}$/.test(username)) {
-    lines[0] += titleAction("Follow", "https://x.com/intent/follow?screen_name=" + username);
     const affiliation = profileAffiliation(user);
-    lines.push(
+    identity.push(
       `-# [@${username}](${profileUrl})${affiliation ? ` (${affiliation})` : ""}`,
     );
   }
-  lines.push(...accountLabels(user));
-  return lines.join("\n");
+  identity.push(...accountLabels(user));
+  return {heading, identity};
 }
 
 export function timelineMediaGallery(tweets, limit = timelineMediaLimit, gifOrigin) {
@@ -300,13 +297,20 @@ export function profileComponentEmbed(profile, target, color) {
   const avatar = safeMediaUrl(profileImage(user));
   const username = user?.screen_name ?? user?.username ?? target.username;
   const bio = profileBio(user);
-  const title = profileHeader(user, target);
+  const {heading, identity} = profileHeader(user, target);
   const facts = profileDetails(user, {component: true, bio: ""});
-  const header = (body) => section(
-    [title, body, facts].filter(Boolean).join("\n"),
-    avatar,
-    username ? `@${username}'s profile picture` : undefined,
-  );
+  const follow = /^[A-Za-z0-9_]{1,15}$/.test(username ?? "") &&
+    linkButton("Follow", "https://x.com/intent/follow?screen_name=" + username);
+  const portrait = username ? `@${username}'s profile picture` : undefined;
+  const header = (body) => {
+    const details = [body, facts].filter(Boolean);
+    const content = [heading, ...identity, ...details].join("\n");
+    if (!follow) return section(content, avatar, portrait);
+    if (!avatar) return sectionwith(content, follow);
+    const top = details.length ? [heading, ...identity] : [heading];
+    const lower = details.length ? details : identity;
+    return [sectionwith(top.join("\n"), follow), section(lower.join("\n"), avatar, portrait)];
+  };
   const required = [];
 
   if (banner && target.tab !== "media") required.push(mediaGallery([banner], username ? `@${username}'s banner` : "Profile banner"));
@@ -393,10 +397,6 @@ export function smallText(value) {
 
 export function showMore(url) {
   return url ? textDisplay(smallText(linkedText("Show more", url))) : null;
-}
-
-export function titleAction(label, url) {
-  return url ? ` [[${label}]](${url.replaceAll("(", "%28").replaceAll(")", "%29")})` : "";
 }
 
 function affiliationText(user) {
@@ -934,7 +934,7 @@ export function intentComponentEmbed(target) {
   const label = labels[target.action] ?? "Continue on twitter";
   const description = target.text ? `\n${neutralizeMentions(target.text)}` : "";
   return createPayload(
-    [textDisplay(`## ${label}${titleAction("Open on twitter", target.originalUrl)}${description}`)],
+    [sectionwith(`## ${label}${description}`, linkButton("Open on twitter", target.originalUrl))],
     [],
     null,
     target.originalUrl,

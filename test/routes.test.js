@@ -258,7 +258,8 @@ test("component payloads stay within Discord limits and escape script-closing te
     }),
   ).component;
   assert.equal(intent.type, 17);
-  assert.equal(intent.components[0].content, "## Write a tweet [[Open on twitter]](https://x.com/intent/tweet)");
+  assert.deepEqual(intent.components[0], {type: 9, components: [{type: 10, content: "## Write a tweet"}],
+    accessory: {type: 2, style: 5, label: "Open on twitter", url: "https://x.com/intent/tweet"}});
 });
 
 test("profile syndication data parses the account matching the timeline header", () => {
@@ -339,7 +340,7 @@ test("profile activity displays full totals and the daily rate below follower co
     friends_count: 1, followers_count: 2, statuses_count: 117250, favourites_count: 558222,
   }});
   const render = (profile) => JSON.parse(profileComponentEmbed({user: profile}, {username: "alice"}))
-    .component.components[0].content;
+    .component.components[0].components[0].content;
   assert.match(render(user), /Followers\]\(https:\/\/x\.com\/alice\/followers\)\n-# 117,250 tweets \(~11725\/d\), 558,222 likes$/);
   assert.match(render({...user, created_at: undefined, favourites_count: 0}), /-# 117,250 tweets, 0 likes$/);
   assert.match(render({...user, statuses_count: undefined}), /-# 558,222 likes$/);
@@ -361,7 +362,7 @@ test("profile fallbacks fill missing likes without replacing primary totals", as
   });
   const response = await handleRequest(discordRequest("https://x.com.coolsite.cv/alice"));
   const {components} = getComponentEmbed(await response.text());
-  assert.match(components[0].content, /Followers\]\(https:\/\/x\.com\/alice\/followers\)\n-# 120 tweets, 734 likes/);
+  assert.match(components[0].components[0].content, /Followers\]\(https:\/\/x\.com\/alice\/followers\)\n-# 120 tweets, 734 likes/);
 });
 
 test("relay posts without a date use their linked snowflake timestamp", () => {
@@ -649,7 +650,7 @@ test("profile layouts keep media thumbnails when the full post metrics exceed th
     reply_count: 10, retweet_count: 11, favorite_count: 12, bookmark_count: 13, view_count: 14,
   }));
   const {component} = JSON.parse(profileComponentEmbed({user, tweets}, {username: "alice"}));
-  assert.equal(component.components.filter((item) => item.type === 9 && item.accessory?.media.url.includes("/media/")).length, 2);
+  assert.equal(component.components.filter((item) => item.type === 9 && item.accessory?.media?.url.includes("/media/")).length, 2);
   const text = component.components.flatMap((item) => item.components ?? [item]).map((item) => item.content).join("\n");
   assert.match(text, /Here\n-# There/);
   assert.doesNotMatch(text, /𝅙/);
@@ -945,7 +946,10 @@ test("profile embeds group badges, automation, and available spotlight sections"
       null,
     ),
   ).component;
-  const header = component.components.find((child) => child.type === 9).components[0].content;
+  const title = component.components.find((child) => child.accessory?.label === "Follow");
+  const header = title.components[0].content;
+  assert.deepEqual(title.accessory, {type: 2, style: 5, label: "Follow", url: "https://x.com/intent/follow?screen_name=alice"});
+  assert.ok(component.components.some(({accessory}) => accessory?.type === 11 && accessory.description === "@alice's profile picture"));
   const text = component.components
     .flatMap((child) => child.components ?? [child])
     .filter((child) => child.type === 10)
@@ -1127,7 +1131,7 @@ test("profile and tweet previews list distinct affiliation handles without a sta
 
   const links = "[@First](https://x.com/First), [@Second](https://x.com/Second) and [@Third](https://x.com/Third)";
   const profile = JSON.parse(profileComponentEmbed({user, tweets: []}, {username: "alice"}));
-  const header = profile.component.components[0].content;
+  const header = profile.component.components[0].components[0].content;
   assert.ok(header.includes("(Affiliated with " + links + ")"));
   assert.ok(!header.includes("Badge nickname"));
   const tweet = compactPost({user, id_str: "123", text: "Tweet"});
@@ -1600,11 +1604,24 @@ test("lists and communities include tweets on their base route and feed tab", as
     const summary = await specializedPreview(request, {readQuery});
     assert.deepEqual(calls, [operation, feed]);
     assert.match(JSON.stringify(summary.optional), /Timeline example/);
+    if (type === "community") {
+      assert.deepEqual(summary.required[1].accessory, {type: 2, style: 5, label: "Join", url: "https://x.com/i/communities/789/join"});
+      assert.equal(summary.required[1].components[0].content, "## Example community");
+    }
     calls.length = 0;
     const tweets = await specializedPreview({...request, tab: "tweets"}, {readQuery});
     assert.deepEqual(calls, [operation, feed]);
     assert.match(JSON.stringify(tweets.optional), /Timeline example/);
   }
+});
+
+test("chat invites put a link button beside the invite heading", async () => {
+  const originalUrl = "https://x.com/i/chat/group_join/g12345/example";
+  const {required} = await specializedPreview({type: "chat-invite", originalUrl}, {
+    pageMetadata: () => ({groupName: "Weekend chat"}),
+  });
+  assert.deepEqual(required[0].accessory, {type: 2, style: 5, label: "Join Chat", url: originalUrl});
+  assert.match(required[0].components[0].content, /^## .*Weekend chat/);
 });
 
 test("about previews show matching username history and self-published contact details", async () => {
