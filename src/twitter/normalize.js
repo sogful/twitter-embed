@@ -370,6 +370,8 @@ export function normalizeSyndicationTweet(tweet, id) {
     return normalizeTweet(tweet, id);
   }
   if (tweet.article) tweet.article = normalizeArticle(tweet.article);
+  const quoted = tweet.quoted_tweet ?? tweet.quoted_status;
+  if (quoted && !tweet.quoting) tweet.quoting = normalizeSyndicationTweet(quoted, tweet.quoted_status_id_str);
   if (tweet.content_disclosure) tweet.labels = {...tweet.labels, ...tweetDisclosures(tweet)};
   if (tweet.card) {
     tweet.poll ??= parsePoll(tweet.card);
@@ -520,6 +522,7 @@ export function normalizeTweet(tweet, fallbackId) {
     reply_text_start: replyTextStart,
     text_display_end: (note?.text ? note.display_text_range : legacy.display_text_range)?.[1],
     text_incomplete: !note?.text && Boolean(tweet.note_tweet || legacy.truncated),
+    quoted_status_id_str: legacy.quoted_status_id_str ?? tweet.quoted_status_id_str,
     quoting: quoted ? normalizeTweet(quoted, legacy.quoted_status_id_str) : null,
     retweeting: retweeted ? normalizeTweet(retweeted) : null,
     manual_retweet: !retweeted ? text.match(/^RT\s+@([a-z\d_]{1,15})(?=[:\s]|$)/i)?.[1] ?? null : null,

@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@ffmpeg/core": "0.12.10",
+    "entities": "9.0.0",
     "imagescript": "^3.20.3"
   },
   "devDependencies": {

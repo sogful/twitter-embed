@@ -1,4 +1,5 @@
 import {mergeArticle, normalizeTweet, tweetDisclosures} from "./normalize.js";
+import {decodeEntities} from "../preview/format.js";
 
 export function* relayResults(html, key) {
   for (const [, payload] of html.matchAll(/\bvalue:("(?:\\.|[^"\\])*")/g)) {
@@ -82,28 +83,6 @@ function htmlAttribute(tag, name) {
   return match?.[1] ?? match?.[2] ?? match?.[3] ?? null;
 }
 
-function decodeHtmlEntities(value) {
-  return value.replace(/&(?:amp|quot|apos|#39|lt|gt);|&#(?:x[\da-f]+|\d+);/gi, (entity) => {
-    const named = {
-      "&amp;": "&",
-      "&quot;": '"',
-      "&apos;": "'",
-      "&#39;": "'",
-      "&lt;": "<",
-      "&gt;": ">",
-    };
-    const replacement = named[entity.toLowerCase()];
-    if (replacement) return replacement;
-
-    const numeric = entity.match(/^&#(x[\da-f]+|\d+);$/i)?.[1];
-    if (!numeric) return entity;
-    const codePoint = numeric[0].toLowerCase() === "x"
-      ? Number.parseInt(numeric.slice(1), 16)
-      : Number.parseInt(numeric, 10);
-    return codePoint <= 0x10ffff ? String.fromCodePoint(codePoint) : entity;
-  });
-}
-
 export function pageMetadataFromHtml(html) {
   const metadata = new Map();
   for (const match of html.matchAll(/<meta\b[^>]*>/gi)) {
@@ -111,7 +90,7 @@ export function pageMetadataFromHtml(html) {
     const key = (htmlAttribute(tag, "property") ?? htmlAttribute(tag, "name"))?.toLowerCase();
     const value = htmlAttribute(tag, "content");
     if (key && value !== null && !metadata.has(key)) {
-      metadata.set(key, decodeHtmlEntities(value));
+      metadata.set(key, decodeEntities(value));
     }
   }
 

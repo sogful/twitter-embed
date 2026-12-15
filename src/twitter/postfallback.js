@@ -73,6 +73,7 @@ export function applyPostSupplement(tweet, fields) {
   for (const [field, value] of Object.entries(fields)) {
     const count = countfields[field];
     if (field === "article") tweet.article = mergeArticle(tweet.article, value);
+    else if (field === "quoted_status_id_str") tweet.quoted_status_id_str ??= value;
     else if (count ? missingCount(tweet, field, count) : partial) tweet[field] = value;
   }
 }
@@ -95,6 +96,7 @@ export async function supplementPost(tweet, read, maxBytes, {countsOnly = false}
   if (countsOnly) return counts;
   const article = normalizeArticle(record?.article);
   if (article) counts.article = article;
+  if (!tweet.quoting && /^\d{1,30}$/.test(record?.quote?.id ?? "")) counts.quoted_status_id_str = record.quote.id;
   if (!partial) return counts;
 
   const text = note?.text ?? (record?.is_note_tweet ? record.text : null);
@@ -114,4 +116,13 @@ export async function supplementPost(tweet, read, maxBytes, {countsOnly = false}
     resolved_links: {...tweet.resolved_links, ...note?.resolved_links},
     text_incomplete: false,
   };
+}
+
+/*//////////////////////////////////////////////////////////////////////*/
+
+export async function fillQuotedPost(tweet, readTweet) {
+  const id = tweet.quoted_status_id_str;
+  if (tweet.quoting || !/^\d{1,30}$/.test(id ?? "") || id === (tweet.id_str ?? tweet.id)) return;
+  const quoted = await readTweet(id).catch(() => null);
+  if (quoted?.id_str === id) tweet.quoting = quoted;
 }

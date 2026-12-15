@@ -26,7 +26,7 @@ import {fillPublicProfileReplies, profileTimeline} from "./twitter/timelines.js"
 import {applyPostTranslation, defaultPostTranslation} from "./twitter/translations.js";
 import { unfurlPreviewLinks } from "./twitter/unfurl.js";
 import { metadataPreview, missingPreview, specializedPreview, unavailablePreview } from "./preview/pages.js";
-import {applyPostSupplement, fillPostCounts, supplementPost} from "./twitter/postfallback.js";
+import {applyPostSupplement, fillPostCounts, fillQuotedPost, supplementPost} from "./twitter/postfallback.js";
 import {pageMetadataFromHtml, readPublicArticle, readPublicDisclosures, readPublicSpace} from "./twitter/publicpages.js";
 import {spaceIdFromTweet} from "./twitter/spaces.js";
 import {
@@ -749,6 +749,7 @@ async function postPage(target, currentUrl, env) {
     ((shown.id_str ?? shown.id) === (source.id_str ?? source.id)
       ? earlySupplement : supplementPost(shown, fetchFromX, TWEET_MAX_BYTES)).then(async (fields) => {
       applyPostSupplement(shown, fields);
+      await fillQuotedPost(shown, (id) => fetchTweet(id, env));
       if (shown.article && (!shown.article.content || (shown.view_count ?? shown.views?.count ?? shown.stats?.views) == null)) {
         const publicArticle = await readPublicArticle(postOriginalUrl(shown, shownId), shownId, fetchFromX);
         if (publicArticle) {
@@ -817,9 +818,9 @@ async function unavailablePostResponse(tweet, target, currentUrl) {
 /*//////////////////////////////////////////////////////////////////////*/
 
 function previewResponse(preview, currentUrl, originalUrl, guest) {
-  const {required, optional, footer, originalUrl: canonical, ...metadata} = preview;
+  const {required, optional, footer, compact, originalUrl: canonical, ...metadata} = preview;
   originalUrl = canonical ?? originalUrl;
-  const componentEmbed = createPayload(required, optional, null, originalUrl, guest, footer);
+  const componentEmbed = createPayload(required, optional, null, originalUrl, guest, footer, compact);
   return htmlResponse(pageHtml({...metadata, currentUrl, originalUrl, componentEmbed, guest}));
 }
 

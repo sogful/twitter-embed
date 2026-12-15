@@ -488,6 +488,25 @@ test("warning-marked media is spoilered and a quote uses just one side thumbnail
   assert.equal(thumbnail.spoiler, true);
 });
 
+test("syndication quotes retain their complete text and playable video when they fit", () => {
+  const url = "https://video.twimg.com/example.mp4";
+  const text = "Quoted &amp; intact. ".repeat(24) + "End of quote.";
+  const raw = {id_str: "123", user: {screen_name: "alice", name: "Alice &amp; Co"},
+    text: "A &amp; B, Caf&eacute;, &#x1f431; and &gt; symbols",
+    quoted_tweet: {id_str: "456", user: {screen_name: "bob"}, text,
+      mediaDetails: [{type: "video", media_url_https: "https://pbs.twimg.com/media/preview.jpg",
+        video_info: {variants: [{content_type: "video/mp4", url}]}}]}};
+  const render = (tweet) => JSON.parse(postComponentEmbed(normalizeSyndicationTweet(tweet), "123", "https://x.com/i/status/123"))
+    .component.components;
+  const components = render(raw);
+  assert.match(components[0].content, /Alice & Co[\s\S]*A & B, Café, 🐱 and \\> symbols/);
+  assert.ok(components.some(({content}) => content?.includes("End of quote.")));
+  assert.ok(components.some(({items}) => items?.some(({media}) => media.url === url)));
+  const crowded = render({...raw, text: "Long focal tweet. ".repeat(240)});
+  assert.ok(crowded.some(({content}) => content?.includes("@bob")));
+  assert.ok(crowded.some(({items}) => items?.some(({media}) => media.url === url)));
+});
+
 test("visibility limitation and author deletion render distinct parenthesized notices", () => {
   const tweet = normalizeTweet({
     __typename: "TweetWithVisibilityResults",

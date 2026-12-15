@@ -1,4 +1,4 @@
-import {limitNewlines, linkedText, literalMarkdown} from "./format.js";
+import {decodeEntities, limitNewlines, linkedText, literalMarkdown} from "./format.js";
 import {safeLink} from "../media/postmedia.js";
 
 const prefixes = {
@@ -20,7 +20,7 @@ function styledtext(text, ranges, start) {
     const styles = new Set(ranges.filter(({offset, length}) => offset <= left && offset + length >= right)
       .map(({style}) => style));
     const active = Object.keys(markers).filter((style) => styles.has(style)).map((style) => markers[style]);
-    const value = literalMarkdown(text.slice(left - start, right - start));
+    const value = literalMarkdown(decodeEntities(text.slice(left - start, right - start)));
     if (!active.length) return value;
     const open = active.join("");
     const close = active.reverse().join("");
@@ -43,7 +43,7 @@ function articleblock(block, text, entities) {
   for (const {offset, end, url} of links) {
     if (offset < position) continue;
     result += styledtext(text.slice(position, offset), ranges, position);
-    result += linkedText(text.slice(offset, end), url);
+    result += linkedText(decodeEntities(text.slice(offset, end)), url);
     position = end;
   }
   result += styledtext(text.slice(position), ranges, position);

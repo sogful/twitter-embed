@@ -1,6 +1,7 @@
 import routes from "../../assets/routes.json" with {type: "json"};
 import {fillCommunityNames} from "../twitter/communities.js";
 import {
+  MAX_PAYLOAD_BYTES,
   actionRow,
   archiveText,
   articleComponents,
@@ -17,7 +18,7 @@ import {
   timelineMediaGallery,
   titleAction,
 } from "./embeds.js";
-import {EMOJI, emspace, cleanLocation, formatCount, formatDate, formatTextWithEntities, hasMediaWarning, linkedText, literalMarkdown, userBadges} from "./format.js";
+import {EMOJI, emspace, cleanLocation, decodeEntities, formatCount, formatDate, formatTextWithEntities, hasMediaWarning, linkedText, literalMarkdown, userBadges} from "./format.js";
 import {mergeArticle, normalizeAbout, normalizeArticle, normalizeSpotlights, normalizeUser, timelineTweets} from "../twitter/normalize.js";
 import {fillPostCounts} from "../twitter/postfallback.js";
 import {spaceSummary} from "../twitter/spaces.js";
@@ -58,6 +59,12 @@ function date(value, withtime = false) {
 
 function preview(title, description, image, required, optional = []) {
   return {title, description, image, required, optional};
+}
+
+function tweetpreviews(posts, options = {}) {
+  return (maxLength) => posts.map((tweet) => compactPost(tweet, {
+    metrics: false, requireBody: true, maxLength, ...options, heading: options.heading?.(tweet),
+  })).filter(Boolean).map((post, index) => index === 0 ? [separator(), post] : post);
 }
 
 function pageheading(depth, title, description, action = "") {
@@ -293,7 +300,7 @@ function communityabout(community) {
   }[policy.replace(/[^a-z]/g, "")];
   const rules = (community.rules ?? []).map((rule, index) => {
     const title = value(rule.name ?? rule.title);
-    const description = value(rule.description);
+    const description = decodeEntities(value(rule.description));
     if (!title) return "";
     return `${rulebadges[index] ?? (index + 1) + "."} **${markdownLabel(title)}**${description ? "\n-# " + description : ""}`;
   }).filter(Boolean);
@@ -339,7 +346,7 @@ async function communitypreview({id, tab, gifOrigin, originalUrl}, readQuery) {
 
   const title = value(community?.name ?? community?.core?.name);
   if (!title) return null;
-  const description = value(community.description ?? community.core?.description);
+  const description = formatTextWithEntities(value(community.description ?? community.core?.description), {}, {}, true);
   const image = banner(community);
   const members = countlabel(community.member_count, "Member", `https://x.com/i/communities/${id}/members`);
   const heading = pageheading(2, title, [description, members && "-# " + members].filter(Boolean).join("\n"), titleAction("Join", join));
@@ -360,13 +367,12 @@ async function communitypreview({id, tab, gifOrigin, originalUrl}, readQuery) {
     community.pinned_tweet_id,
     community.pinned_tweet_results?.result?.rest_id,
   ].filter(Boolean).map(String));
-  const posts = timelineTweets(body).slice(0, 5).map((tweet) => compactPost({...tweet, community_name: tweet.community_name || title}, {
-    metrics: false,
-    requireBody: true,
-    heading: tweet.pinned || pinned.has(String(tweet.id_str))
+  const posts = timelineTweets(body).slice(0, 5).map((tweet) => ({...tweet, community_name: tweet.community_name || title}));
+  const compact = tweetpreviews(posts, {
+    heading: (tweet) => tweet.pinned || pinned.has(String(tweet.id_str))
       ? `${EMOJI.pinned} Pinned by Community mods` : undefined,
-  })).filter(Boolean);
-  return {...preview(title, description, image, required, posts.map((post) => [separator(), post])),
+  });
+  return {...preview(title, description, image, required, compact(MAX_PAYLOAD_BYTES)), compact,
     footer: posts.length ? [showMore(originalUrl)] : []};
 }
 
@@ -389,7 +395,7 @@ async function twitterlist({id, slug, username, tab, originalUrl}, readQuery) {
   }
   const posts = timelineTweets(await readQuery("ListTimeline", {listId, count: 5})).slice(0, 5);
   await fillCommunityNames(posts, readQuery);
-  const description = value(list.description);
+  const description = formatTextWithEntities(value(list.description), {}, {}, true);
   const image = banner(list);
   const owner = normalizeUser(list.owner_results?.result ?? list.user_results?.result);
   const ownername = owner?.screen_name && `-# **${markdownLabel(owner.name ?? owner.screen_name)}** [@${owner.screen_name}](https://x.com/${owner.screen_name})`;
@@ -401,9 +407,9 @@ async function twitterlist({id, slug, username, tab, originalUrl}, readQuery) {
     image && mediaGallery([image]),
     pageheading(3, title, [description, ownername, counts && "-# " + counts].filter(Boolean).join("\n")),
   ];
-  const recent = posts.map((tweet) => compactPost(tweet, {metrics: false, requireBody: true})).filter(Boolean);
-  return {...preview(title, description, image, required, recent.length ? [[separator(), recent[0]], ...recent.slice(1)] : []),
-    footer: recent.length ? [showMore(originalUrl)] : []};
+  const compact = tweetpreviews(posts);
+  return {...preview(title, description, image, required, compact(MAX_PAYLOAD_BYTES)), compact,
+    footer: posts.length ? [showMore(originalUrl)] : []};
 }
 
 async function userlist({tab, id, username, originalUrl}, readQuery) {
@@ -452,7 +458,7 @@ function spacePerson(user) {
   const handle = user.screen_name;
   const label = {parody: "Parody account", commentary: "Commentary account", fan: "Fan account"}[user.account_label];
   return [
-    `**${literalMarkdown(user.name || "@" + handle)}**`,
+    `**${literalMarkdown(decodeEntities(user.name || "@" + handle))}**`,
     handle && smallText(linkedText("@" + handle, "https://x.com/" + handle)),
     label && smallText(EMOJI.parody + " " + label),
   ].filter(Boolean).join("\n");
@@ -474,7 +480,7 @@ async function spacepreview(target, readSpace, readProfile) {
   const description = [state, duration].filter(Boolean).join(" · ");
   return {
     ...preview(title, description, null, [textDisplay([
-      smallText(description), "## " + literalMarkdown(title),
+      smallText(description), "## " + literalMarkdown(decodeEntities(title)),
       host && "### Host", host && spacePerson(host),
       speakers.length && "### Speakers", ...speakers.slice(0, 5).map(spacePerson),
     ].filter(Boolean).join("\n"))]),

@@ -1,4 +1,7 @@
 import emojis from "../../assets/emojis.json" with {type: "json"};
+import {decodeHTMLStrict} from "entities";
+
+export const decodeEntities = (value) => decodeHTMLStrict(String(value ?? ""));
 
 export const EMOJI = Object.freeze(emojis);
 export const emspace = "\u2003";
@@ -48,7 +51,7 @@ export function limitNewlines(value) {
 }
 
 export function cleanLocation(value) {
-  const text = String(value ?? "").replace(/\r\n?|[\u0085\u2028\u2029]/g, "\n")
+  const text = decodeEntities(value).replace(/\r\n?|[\u0085\u2028\u2029]/g, "\n")
     .replace(/^[\t \u00a0\u2000-\u200f\u2060\u2800\u3164\ufeff\u{1d159}]+$/gmu, "");
   return limitNewlines(text).trim();
 }
@@ -58,7 +61,7 @@ export function cleanLocation(value) {
 function safeEntityUrl(value) {
   if (typeof value !== "string") return null;
   try {
-    const url = new URL(value);
+    const url = new URL(decodeEntities(value));
     return url.protocol === "https:" || url.protocol === "http:" ? url.href : null;
   } catch {
     return null;
@@ -85,6 +88,7 @@ export function literalMarkdown(value) {
 }
 
 function formatPlainText(text, hidden, resolved, literal) {
+  text = decodeEntities(text);
   const tokens = /https?:\/\/[^\s<>\u3164]+|(?<![\p{L}\p{N}_])(?:@[a-z\d_]{1,15}\b|[#＃][\p{L}\p{M}\p{N}_]+|\$[a-z][a-z\d_]{0,14}\b)/giu;
   let position = 0;
   let formatted = "";
