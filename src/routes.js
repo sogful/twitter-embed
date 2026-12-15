@@ -208,6 +208,9 @@ export function xEquivalentUrl(url, useGuest = false) {
   destination.port = "";
   destination.username = "";
   destination.password = "";
+  for (const key of [...destination.searchParams.keys()]) {
+    if (/^(?:src|a|s|t|ref_src|ref_url|utm_.*)$/i.test(key)) destination.searchParams.delete(key);
+  }
   const target = parseXUrl(destination);
   if (target?.tab === "tweets") {
     destination.pathname = destination.pathname.replace(/\/(tweets|posts)\/?$/i, "");
