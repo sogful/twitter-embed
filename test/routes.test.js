@@ -212,7 +212,7 @@ test("source URL overrides only accept known X hosts", () => {
 
 test("browser requests redirect to the equivalent X URL", async () => {
   const direct = await handleRequest(
-    new Request("https://x.com.coolsite.cv/alice/status/123?ref=test"),
+    new Request("https://x.com.coolsite.cv/alice/status/123?src=share&ref=test&a=1&s=20&t=token&utm_source=share&S=21"),
   );
   assert.equal(direct.status, 302);
   assert.equal(
@@ -223,7 +223,7 @@ test("browser requests redirect to the equivalent X URL", async () => {
 
   const wrapped = await handleRequest(
     new Request(
-      `https://x.com.coolsite.cv/?url=${encodeURIComponent("https://twitter.com/intent/like?tweet_id=456")}`,
+      `https://x.com.coolsite.cv/?url=${encodeURIComponent("https://twitter.com/intent/like?tweet_id=456&src=share&s=20&a=1")}`,
     ),
   );
   assert.equal(wrapped.status, 302);
@@ -439,7 +439,7 @@ test("guest aliases preserve tweet tabs while rewriting twitter links", async ()
   for (const alias of ["?nitter", "/nitter", "/guest", "/anon", "/anonymous"]) {
     assert.deepEqual(target(base + alias), {type: "post", id: "123", guest: true});
   }
-  const request = new Request(base + "/replies/guest?sort_replies=liked");
+  const request = new Request(base + "/replies/guest?sort_replies=liked&s=20&src=share&a=1");
   const redirect = await handleRequest(request);
   assert.equal(redirect.headers.get("location"), "https://ruf.st/alice/status/123?sort_replies=likes");
   const tweet = {
@@ -946,10 +946,10 @@ test("profile embeds group badges, automation, and available spotlight sections"
       null,
     ),
   ).component;
-  const title = component.components.find((child) => child.accessory?.label === "Follow");
+  const title = component.components.find(({accessory}) => accessory?.type === 11 && accessory.description === "@alice's profile picture");
   const header = title.components[0].content;
-  assert.deepEqual(title.accessory, {type: 2, style: 5, label: "Follow", url: "https://x.com/intent/follow?screen_name=alice"});
-  assert.ok(component.components.some(({accessory}) => accessory?.type === 11 && accessory.description === "@alice's profile picture"));
+  const follow = component.components[component.components.indexOf(title) + 1];
+  assert.deepEqual(follow.accessory, {type: 2, style: 5, label: "Follow", url: "https://x.com/intent/follow?screen_name=alice"});
   const text = component.components
     .flatMap((child) => child.components ?? [child])
     .filter((child) => child.type === 10)
@@ -1074,6 +1074,31 @@ test("public profile timelines match anonymous relay entries by profile identity
     cache(timeline("relay-alice", "Alice's timeline")),
   ].join(",");
   assert.deepEqual(profilePageTweets(html, "Alice").map(({text}) => text), ["Alice's timeline"]);
+});
+
+test("public profile work experience shows role details and the company image", async (context) => {
+  context.mock.timers.enable({apis: ["Date"], now: new Date("2026-12-15T00:00:00Z")});
+  const image = "https://pbs.twimg.com/misc_img/123/example?format=png&name=orig&cat=44";
+  const relay = (result) => "value:" + JSON.stringify(JSON.stringify({data: {user_result_by_screen_name: {result}}}));
+  const identity = {id: "relay-alice", rest_id: "123", core: {screen_name: "alice"}, privacy: {protected: false}};
+  const work = {id: identity.id, work_experience: {entries: [
+    {title: "Current role", company_name: "Example &amp; Co", employment_type: "FULL_TIME", location: "Remote",
+      start_year: 1900, start_month: 1, company_image: {result: {media_info: {original_img_url: image}}}},
+    {title: "Previous role", employment_type: "PART_TIME", start_year: 2024, start_month: 3, end_year: 2025, end_month: 6},
+  ]}};
+  const html = '<meta property="og:title" content="Alice (@alice) on X">' + relay(identity) + relay(work);
+  context.mock.method(globalThis, "fetch", async (input) => {
+    const url = new URL(input);
+    if (url.hostname === "syndication.twitter.com") return new Response(null, {status: 429});
+    assert.equal(url.href, "https://x.com/alice");
+    return new Response(html);
+  });
+  const response = await handleRequest(discordRequest("https://x.com.coolsite.cv/alice"));
+  const {components} = getComponentEmbed(await response.text());
+  const card = components.find(({accessory}) => accessory?.media?.url.includes("/misc_img/"));
+  assert.equal(card.accessory.media.url, image.replace("name=orig", "name=240x240"));
+  assert.equal(card.components[0].content, "**Current role**\n-# Example & Co · Full\\-time · Remote\n-# Jan 1900 - Present · 126 yrs 11 mos");
+  assert.ok(components.some(({content}) => content?.includes("Mar 2024 - Jun 2025 · 1 yr 3 mos")));
 });
 
 test("public profile fallbacks show the protected badge without timeline content", async (context) => {

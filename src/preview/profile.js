@@ -132,6 +132,22 @@ export function profileBio(user) {
   return formatTextWithEntities(user?.description, entities, user?.resolved_links);
 }
 
+export function workdates({start, end}, now = new Date()) {
+  const monthyear = ({year, month}) => month
+    ? `${formatDate(Date.UTC(2000, month - 1, 1), {month: "short"})} ${year}` : String(year);
+  if (!start) return end ? monthyear(end) : "";
+  const period = `${monthyear(start)} - ${end ? monthyear(end) : "Present"}`;
+  const last = end ?? {year: now.getUTCFullYear(), month: now.getUTCMonth() + 1};
+  if (!start.month || !last.month) return period;
+  const total = (last.year - start.year) * 12 + last.month - start.month;
+  if (total < 0) return period;
+  const years = Math.floor(total / 12);
+  const months = total % 12;
+  const duration = [years && `${years} yr${years === 1 ? "" : "s"}`,
+    (months || !years) && `${Math.max(1, months)} mo${months > 1 ? "s" : ""}`].filter(Boolean).join(" ");
+  return `${period} · ${duration}`;
+}
+
 export function profileDetails(user, {component = false, bio = profileBio(user)} = {}) {
   if (!user) return "";
   const lines = bio ? [bio] : [];

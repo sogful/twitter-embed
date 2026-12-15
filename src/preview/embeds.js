@@ -25,6 +25,7 @@ import {
   profileBio,
   profileDetails,
   profileImage,
+  workdates,
 } from "./profile.js";
 import {guestLink} from "../routes.js";
 import {spaceSummary} from "../twitter/spaces.js";
@@ -180,6 +181,17 @@ function profileSpotlights(profile) {
   return components;
 }
 
+function workcards(user) {
+  return (user?.work_experience ?? []).map((role) => {
+    const details = [role.company, role.employment, role.location].filter(Boolean).map(markdownLabel).join(" · ");
+    const lines = [`**${markdownLabel(role.title)}**`, smallText(details), smallText(workdates(role))];
+    const image = safeMediaUrl(role.image);
+    const thumbnail = image && new URL(image);
+    if (thumbnail?.pathname.startsWith("/misc_img/")) thumbnail.searchParams.set("name", "240x240");
+    return section(lines.filter(Boolean).join("\n"), thumbnail?.href);
+  });
+}
+
 /*//////////////////////////////////////////////////////////////////////*/
 
 function countComponents(component) {
@@ -309,7 +321,7 @@ export function profileComponentEmbed(profile, target, color) {
     if (!avatar) return sectionwith(content, follow);
     const top = details.length ? [heading, ...identity] : [heading];
     const lower = details.length ? details : identity;
-    return [sectionwith(top.join("\n"), follow), section(lower.join("\n"), avatar, portrait)];
+    return [section(top.join("\n"), avatar, portrait), sectionwith(lower.join("\n"), follow)];
   };
   const required = [];
 
@@ -328,6 +340,20 @@ export function profileComponentEmbed(profile, target, color) {
   const posts = profile?.tweets ?? [];
   const account = accountUrl(user, target);
   const more = posts.length && showMore(account + ({media: "/media", replies: "/with_replies"}[target.tab] ?? ""));
+  const jobs = workcards(user);
+  if (jobs.length) {
+    required[headerIndex] = header("");
+    const count = jobs.length;
+    while (jobs.length) {
+      const work = [separator(), ...jobs, jobs.length < count && showMore(account)];
+      if (serializePayload([...required, ...work, more], color, target.guest)) {
+        required.push(...work);
+        break;
+      }
+      jobs.pop();
+    }
+    required[headerIndex] = header(bio);
+  }
   const render = (media, length) => {
     required[headerIndex] = header(length ? limitedText(bio, length, account) : "");
     return serializePayload([...required, media, more], color, target.guest);

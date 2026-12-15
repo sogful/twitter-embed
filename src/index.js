@@ -27,7 +27,7 @@ import {applyPostTranslation, defaultPostTranslation} from "./twitter/translatio
 import { unfurlPreviewLinks } from "./twitter/unfurl.js";
 import { metadataPreview, missingPreview, specializedPreview, unavailablePreview } from "./preview/pages.js";
 import {applyPostSupplement, fillPostCounts, fillQuotedPost, supplementPost} from "./twitter/postfallback.js";
-import {pageMetadataFromHtml, readPublicArticle, readPublicDisclosures, readPublicSpace} from "./twitter/publicpages.js";
+import {fillpublicprofile, pageMetadataFromHtml, readPublicArticle, readPublicDisclosures, readPublicSpace} from "./twitter/publicpages.js";
 import {spaceIdFromTweet} from "./twitter/spaces.js";
 import {
   dominantColorFromImage,
@@ -376,6 +376,7 @@ function parseXProfilePage(html, target) {
     user: {
       ...(username ? { screen_name: username } : {}),
       id_str: source?.restId ?? relayed?.id_str,
+      work_experience: relayed?.work_experience,
       ...(relayed?.account_label ? {account_label: relayed.account_label} : {}),
       ...(protectedAccount !== undefined ? {protected: protectedAccount} : {}),
       ...(relayed?.professional ? {professional: relayed.professional} : {}),
@@ -644,20 +645,15 @@ async function profilePage(target, currentUrl, env) {
   if (!user) throw new UpstreamError("twitter did not return this profile", 404);
   if (user.protected) profile.tweets = [];
   const replies = fillPublicProfileReplies(profile, target.tab);
-  const affiliations = user.affiliations?.length === 1 && user.screen_name
-    ? fetchXProfilePage({username: user.screen_name}).then(({user: publicuser}) =>
-      affiliationHandles(user.affiliations, publicuser?.affiliations)).catch(() => user.affiliations)
-    : user.affiliations;
   const media = target.tab === "media";
   const banner = profileBanner(user);
-  const [handles, color] = await Promise.all([
-    affiliations, fetchBannerColor(banner),
+  const [color] = await Promise.all([
+    fetchBannerColor(banner), fillpublicprofile(user, fetchXProfilePage),
     media ? unfurlPreviewLinks(user, profile.locationSpotlight, profile.communities) : replies.then(() => Promise.all([
       unfurlPreviewLinks(profile), fillCommunityNames(profile.tweets ?? [], communityQuery(env)),
     ])),
     fillProfileActivity(user),
   ]);
-  if (handles?.length) user.affiliations = handles;
   const username = user?.screen_name ?? target.username;
   const title = profileTitle(user, username, target.userId);
   const description =

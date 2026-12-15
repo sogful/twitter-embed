@@ -1,5 +1,6 @@
-import {mergeArticle, normalizeTweet, tweetDisclosures} from "./normalize.js";
+import {affiliationHandles, mergeArticle, normalizeTweet, tweetDisclosures} from "./normalize.js";
 import {decodeEntities} from "../preview/format.js";
+import {normalizework} from "./work.js";
 
 export function* relayResults(html, key) {
   for (const [, payload] of html.matchAll(/\bvalue:("(?:\\.|[^"\\])*")/g)) {
@@ -22,6 +23,16 @@ async function publicPage(url, read, cacheTtl) {
     serviceName: "twitter public page",
   }).catch(() => null);
   return bytes ? new TextDecoder().decode(bytes) : "";
+}
+
+export async function fillpublicprofile(user, readprofile) {
+  if (!Array.isArray(user.work_experience)) user.work_experience = normalizework(user.work_experience);
+  const affiliates = user.affiliations?.length === 1;
+  if (!user.screen_name || (!affiliates && user.work_experience !== undefined)) return;
+  const profile = await readprofile({username: user.screen_name}).catch(() => null);
+  if (!profile?.user || profile.user.screen_name?.toLowerCase() !== user.screen_name.toLowerCase()) return;
+  if (affiliates) user.affiliations = affiliationHandles(user.affiliations, profile.user.affiliations);
+  user.work_experience ??= profile.user.work_experience;
 }
 
 /*//////////////////////////////////////////////////////////////////////*/

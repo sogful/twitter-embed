@@ -1,4 +1,5 @@
 import notices from "../../assets/notices.json" with {type: "json"};
+import {normalizework} from "./work.js";
 
 function get(object, path) {
   return path.split(".").reduce((value, key) => value?.[key], object);
@@ -148,13 +149,16 @@ function* profilePageResults(html, username) {
 export function profilePageIdentity(html, username) {
   let identity = null;
   let privacy = null;
+  let work;
   for (const result of profilePageResults(html, username)) {
     if (result.identity_profile_labels_highlighted_label || result.professional || result.parody_commentary_fan_label) identity ??= normalizeUser(result);
     const protectedAccount = result.privacy?.protected ?? result.legacy?.protected ?? result.protected;
     if (typeof protectedAccount === "boolean") privacy ??= normalizeUser(result);
-    if (identity && privacy) break;
+    work ??= normalizework(result.work_experience);
+    if (identity && privacy && work) break;
   }
-  return privacy ? {...(identity ?? privacy), protected: privacy.protected} : identity;
+  const user = identity ?? privacy;
+  return user || work ? {...user, ...(privacy ? {protected: privacy.protected} : {}), work_experience: work} : null;
 }
 
 export function profilePageTweets(html, username) {
@@ -188,6 +192,7 @@ export function normalizeUser(user) {
     screen_name: core.screen_name ?? legacy.screen_name ?? user.screen_name,
     name: core.name ?? legacy.name ?? user.name,
     description: user.profile_bio?.description ?? legacy.description ?? user.description,
+    work_experience: normalizework(user.work_experience ?? legacy.work_experience),
     resolved_links: user.resolved_links ?? user.profile_bio?.resolved_links ?? legacy.resolved_links,
     location:
       (typeof user.location === "string" ? user.location : user.location?.location) ??
