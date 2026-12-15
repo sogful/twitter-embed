@@ -15,35 +15,35 @@ a cloudflare worker that provides overly formatted (component v2) twitter embeds
   <sup>
   /``user``/status/``id``, /``user``/statuses/``id``, /i/status/``id``, /i/web/status/``id``, /home?post_id=``id`` <br>
   \+ /photo, /video or /media to show just attachments (up to 10 per preview), or add /1, /2, etc to select one item in tweet order, including later entries <br>
-  \+ /replies, /comments, ?replies, ?comments, or ?sort_replies=recency, likes, relevant/relevancy (all show up to 5 replies)<br>
-  \+ lang code or name like /en, ?en, /spanish or ?spanish for twitter's google/grok translation<br>
+  \+ /replies, /comments *or* ?sort_replies=recency, likes, relevant/relevancy (all show up to 5 replies)<br>
+  \+ lang code/name like /en, /spanish for twitter's google/grok translation<br>
   \+ /retweets, /reposts, /likes for other lists
   </sup>
 - articles<br>
-  <sup>/i/article/``id`` or a tweet linking to an article</sup>
+  <sup>/i/article/``id`` *or* a tweet linking to an article</sup>
 - spaces<br>
   <sup>/i/spaces/``id``</sup>
 - accounts<br>
   <sup>
   /``user``, /@``user``, /i/user/``id`` <br>
   \+ /about, /bio, /following, /followers, /verified_followers <br>
-  \+ /tweets, /posts, ?tweets, ?posts for recent tweets, /with_replies or /replies for replies, /media for media tweets
+  \+ /tweets, /posts, /with_replies *or* /replies, /media
   </sup>
 - lists<br>
   <sup>/i/lists/``id``, /``user``/lists/``slug`` <br>
   \+ /members, /subscribers, /followers <br>
-  \+ /tweets, /posts, ?tweets, ?posts for recent tweets</sup>
+  \+ /tweets, /posts</sup>
 - communities<br>
   <sup>/i/communities/``id`` <br>
   \+ /about, /members, /moderators, /join <br>
-  \+ /tweets, /posts, ?tweets, ?posts for recent tweets</sup>
+  \+ /tweets, /posts</sup>
 - gc invites<br>
   <sup>/i/chat/group_join/g``id``/``token``, /i/xchat_group_join/g``id``/``token``</sup>
 - other web intents<br>
   <sup>/intent/tweet *or* /share, /intent/tweet?in_reply_to=``id``, /intent/retweet?tweet_id=``id``, /intent/like?tweet_id=``id``, /intent/user *or* /intent/follow (screen_name/user_id)</sup>
 
 profile, list and community links show their details and tweet previews when discord's embed size limit allows.<br>
-append /nitter or ?nitter to make all links accessible without login!
+append /nitter to make all links accessible without login!
 
 ### setting up scraping
 
